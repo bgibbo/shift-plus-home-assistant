@@ -392,7 +392,8 @@ async def test_entity_and_service_contract_preserved(runtime):
     from custom_components.shift_plus.config_flow import ShiftPlusConfigFlow
 
     assert ShiftPlusConfigFlow.VERSION == 1
-    assert PLATFORMS == ["sensor", "binary_sensor", "calendar", "button", "image"]
+    assert PLATFORMS[:5] == ["sensor", "binary_sensor", "calendar", "button", "image"]
+    assert {"select", "switch"} <= set(PLATFORMS)
     runtime.coordinator.entry = SimpleNamespace(entry_id="entry-existing")
     runtime.coordinator.config_entry = None
     sensors = [
@@ -482,6 +483,7 @@ def test_full_500_platform_and_service_inventory():
     from custom_components.shift_plus import binary_sensor, sensor
 
     assert {item.key for item in sensor.SENSORS} == {
+        "upcoming_rdms_bookings",
         "current_shift",
         "next_shift",
         "next_shift_date",

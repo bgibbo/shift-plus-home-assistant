@@ -5,17 +5,32 @@
       "user": {
         "title": "Set up Shift +",
         "description": "Set up Shift +, then pair the Android app. Home Assistant synchronization requires Shift + Premium.",
-        "data": {"name": "Name"}
+        "data": {
+          "name": "Name"
+        }
       }
     },
-    "abort": {"already_configured": "Shift + is already configured."}
+    "abort": {
+      "already_configured": "Shift + is already configured."
+    }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Android synchronization",
-        "description": "Status: {status}\n\nPaired Android devices: {paired_devices}\n\nUse Create Android pairing QR on the Shift + device page for initial pairing or re-pairing. Refresh schedule becomes available after a device is paired. Android initiates synchronization when Shift + next connects."
+        "title": "Shift + and RDMS settings",
+        "description": "Android sync: {status} \u00b7 Paired devices: {paired_devices}. Select compatible switches and pulse duration. Only authorize live operation after reconnecting the receiving device and verifying the roster through the selected date. Use the dashboard mode control to start or stop bookings.",
+        "data": {
+          "rdms_on_switch": "Book-on switch",
+          "rdms_off_switch": "Book-off switch",
+          "rdms_audit_notify": "Optional audit notification service",
+          "rdms_pulse_seconds": "Pulse duration (seconds)",
+          "rdms_verified_until": "Roster verified through",
+          "rdms_live_authorized": "Receiving device reconnected and roster verified; authorize live mode"
+        }
       }
+    },
+    "error": {
+      "invalid_rdms_configuration": "Select two different switches and a roster verification date."
     }
   }
 }

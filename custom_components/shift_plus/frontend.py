@@ -2,24 +2,120 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from homeassistant.components.http import StaticPathConfig
+from aiohttp import web
+from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.helpers.start import async_at_started
 
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
-ROSTER_CARD_VERSION = "2026.11.13.2"
+ROSTER_CARD_VERSION = "2026.12.17.4"
 FRONTEND_STATIC_URL = f"/{DOMAIN}/shift-plus-roster-card.js"
 FRONTEND_RESOURCE_URL = f"{FRONTEND_STATIC_URL}?v={ROSTER_CARD_VERSION}"
 _FRONTEND_RESOURCE = {"url": FRONTEND_RESOURCE_URL, "res_type": "module"}
 
 
+def read_booking_audit():
+    """Read only the existing RDMS audit file, with a bounded tail."""
+    try:
+        with open("/config/RDMS_Log.csv", "rb") as stream:
+            stream.seek(0, 2)
+            size = stream.tell()
+            stream.seek(max(0, size - 1024 * 1024))
+            if size > 1024 * 1024:
+                stream.readline()
+            text = stream.read().decode("utf-8-sig", errors="replace")
+    except OSError:
+        return {"available": False, "records": []}
+    records = []
+    for row in csv.reader(io.StringIO(text)):
+        if len(row) < 3 or row[1].strip() not in (
+            "RDMS_AUDIT_LOG_ON",
+            "RDMS_AUDIT_LOG_OFF",
+        ):
+            continue
+        try:
+            stamp = datetime.fromisoformat(row[0].strip())
+            if stamp.tzinfo is None:
+                continue
+        except ValueError:
+            continue
+        result = next((v.strip() for v in row[6:] if v.strip()), "Result not recorded")
+        if "simulat" in result.lower():
+            continue
+        records.append(
+            {
+                "at": stamp.isoformat(),
+                "kind": "on" if row[1].strip().endswith("_ON") else "off",
+                "result": result,
+            }
+        )
+    records.sort(
+        key=lambda r: datetime.fromisoformat(r["at"]).timestamp(), reverse=True
+    )
+    return {"available": True, "records": records[:500]}
+
+
+class BookingAuditView(HomeAssistantView):
+    """Authenticated, read-only presentation of the existing audit log."""
+
+    url = "/api/shift_plus/booking-audit"
+    name = "api:shift_plus:booking_audit"
+    requires_auth = True
+
+    async def get(self, request):
+        hass = request.app["hass"]
+        result = await hass.async_add_executor_job(read_booking_audit)
+        entries = hass.data.get(DOMAIN, {})
+        for runtime in entries.values():
+            runner = getattr(runtime, "rdms_runner", None)
+            if runner is None:
+                continue
+            physical = (
+                runner.ledger.history
+                if not runner.simulate
+                else runner.physical_history
+            )
+            simulated = runner.ledger.history if runner.simulate else runner.sim_history
+            for records, category in (
+                (physical, "physical"),
+                (simulated, "simulation"),
+            ):
+                for record in records.values():
+                    if record.get("status") not in (
+                        "simulated",
+                        "relay_activated",
+                        "failed",
+                        "uncertain",
+                    ):
+                        continue
+                    result["records"].append(
+                        {
+                            "at": record.get("relay_on_at")
+                            or record.get("completed_at")
+                            or record.get("recorded_at"),
+                            "kind": record["kind"],
+                            "result": record["status"],
+                            "category": "commissioning"
+                            if record.get("commissioning")
+                            else category,
+                        }
+                    )
+            result["available"] = True
+        result["records"].sort(key=lambda r: r.get("at") or "", reverse=True)
+        return web.json_response(result[:500] if isinstance(result, list) else result)
+
+
 async def async_setup_frontend(hass: Any) -> None:
     """Serve the card and register it with storage-mode Lovelace dashboards."""
+    hass.http.register_view(BookingAuditView)
     path = Path(__file__).parent / "frontend" / "shift-plus-roster-card.js"
     await hass.http.async_register_static_paths(
         [StaticPathConfig(FRONTEND_STATIC_URL, str(path), cache_headers=False)]

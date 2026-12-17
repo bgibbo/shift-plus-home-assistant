@@ -60,6 +60,9 @@ async def test_frontend_script_is_served_from_the_integration(monkeypatch) -> No
     callbacks = []
 
     class Http:
+        def register_view(self, view):
+            pass
+
         async def async_register_static_paths(self, paths) -> None:
             registered.extend(paths)
 

@@ -58,11 +58,11 @@ After the initial sync:
 ```yaml
 type: custom:shift-plus-roster-card
 title: Shift + roster
-calendar_entity: sensor.shift_calendar
-roster_entity: sensor.shift_active_roster
-status_entity: sensor.shift_paired_devices
-leave_entity: sensor.shift_annual_leave
-overtime_entity: sensor.shift_overtime
+calendar_entity: sensor.shift_roster_calendar
+roster_entity: sensor.shift_roster_active_roster
+status_entity: sensor.shift_roster_paired_devices
+leave_entity: sensor.shift_roster_leave_remaining
+overtime_entity: sensor.shift_roster_overtime
 font_size: medium
 calendar_cell_size: comfortable
 layout_density: comfortable
@@ -77,6 +77,12 @@ The resource is registered automatically for normal storage-mode dashboards. The
 Install updates through **Settings → Updates** on Marketplace systems or from the integration page in HACS. Restart Home Assistant if prompted, then refresh your browser. The card resource URL is versioned automatically for newly registered resources so browser caches do not retain an older card after an upgrade.
 
 ## Troubleshooting
+
+### Force Local Unpair — recovering a lost pairing
+
+Use Android **Force Local Unpair** only when Android still says it is paired but Home Assistant shows no paired Android devices, Sync Now reports that the pairing is not recognised, or normal Unpair cannot be confirmed. It requires confirmation and removes only the phone's locally stored Home Assistant pairing credentials. It does not revoke an old remote pairing.
+
+Your roster, leave, overtime, subsistence, notes, reminders, Premium status and pending local synchronization changes remain on the phone. Create a fresh Android pairing QR, scan it in Shift +, then select Sync Now. Do not routinely uninstall Shift +, clear app storage or delete integration data.
 
 ### The card is unavailable or has no duty colours
 

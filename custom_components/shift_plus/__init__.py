@@ -32,6 +32,8 @@ from .frontend import (
     async_remove_frontend_resource,
     async_setup_frontend,
 )
+from .rdms_observer import RdmsObserver
+from .rdms_runner import RdmsRunner
 from .roster.engine import RosterEngine
 from .security import EntitlementVerifier, PairingManager
 from .storage import ShiftPlusStore
@@ -65,6 +67,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.runtime_data = runtime
     await async_ensure_lovelace_resource(hass)
     await coordinator.async_config_entry_first_refresh()
+    runtime.rdms_runner = RdmsRunner(hass, entry.entry_id, options=entry.options)
+    coordinator.rdms_runner = runtime.rdms_runner
+    await runtime.rdms_runner.async_start(coordinator)
+    entry.async_on_unload(runtime.rdms_runner.stop)
+    runtime.rdms_observer = RdmsObserver(hass, entry.entry_id, entry.options)
+    entry.async_on_unload(await runtime.rdms_observer.async_start(coordinator))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     return True
@@ -222,6 +230,35 @@ def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, SERVICE_ADD_LEAVE, add_leave)
     hass.services.async_register(DOMAIN, SERVICE_UPDATE_LEAVE, add_leave)
     hass.services.async_register(DOMAIN, SERVICE_DELETE_LEAVE, delete_leave)
+
+    async def arm_rest_test(call: ServiceCall) -> None:
+        try:
+            await _entry_runtime(hass).rdms_runner.async_arm_rest_test(
+                call.data.get("receiving_device_disconnected") is True
+            )
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+
+    async def watch_rest_test(call: ServiceCall) -> None:
+        try:
+            await _entry_runtime(hass).rdms_runner.async_watch_rest_test(
+                call.data.get("receiving_device_disconnected") is True
+            )
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+
+    hass.services.async_register(
+        DOMAIN,
+        "rdms_watch_rest_overtime_test",
+        watch_rest_test,
+        schema=vol.Schema({vol.Required("receiving_device_disconnected"): cv.boolean}),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "rdms_arm_rest_overtime_test",
+        arm_rest_test,
+        schema=vol.Schema({vol.Required("receiving_device_disconnected"): cv.boolean}),
+    )
     hass.services.async_register(DOMAIN, SERVICE_SYNC_NOW, sync_now)
     hass.services.async_register(
         DOMAIN,

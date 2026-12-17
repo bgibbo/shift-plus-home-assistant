@@ -7,8 +7,10 @@ from typing import Any
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
+from homeassistant.helpers import selector
 
 from .const import CONF_ROSTER_ID, CONF_UNIT_ID, DOMAIN, NAME
+from .rdms_config import mode_for, relay_settings, roster_digest
 
 
 class ShiftPlusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -39,18 +41,52 @@ class ShiftPlusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 class ShiftPlusOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
+        opts = dict(self.config_entry.options)
         runtime = self.config_entry.runtime_data
-        status = runtime.pairing_status.replace("_", " ").title()
-        paired = sum(
-            1
-            for device in runtime.store.paired_devices.values()
-            if not device.get("revoked")
-        )
+        errors = {}
+        if user_input is not None:
+            previous = dict(opts)
+            opts.update(user_input)
+            if any(
+                opts.get(k) != previous.get(k)
+                for k in ("rdms_on_switch", "rdms_off_switch", "rdms_pulse_seconds")
+            ):
+                opts["rdms_mode"] = "Disabled"
+            if opts.get("rdms_live_authorized"):
+                if not relay_settings(opts) or not opts.get("rdms_verified_until"):
+                    errors["base"] = "invalid_rdms_configuration"
+                else:
+                    opts["rdms_verified_digest"] = roster_digest(runtime.coordinator)
+            else:
+                opts.pop("rdms_verified_digest", None)
+                if mode_for(opts) == "Live":
+                    opts["rdms_mode"] = "Disabled"
+            if not errors:
+                return self.async_create_entry(title="", data=opts)
+        switch = selector.EntitySelector(selector.EntitySelectorConfig(domain="switch"))
+        notify = selector.EntitySelector(selector.EntitySelectorConfig(domain="notify"))
+        schema = {
+            vol.Optional("rdms_on_switch"): switch,
+            vol.Optional("rdms_off_switch"): switch,
+            vol.Optional("rdms_audit_notify"): notify,
+            vol.Required(
+                "rdms_pulse_seconds", default=opts.get("rdms_pulse_seconds", 2)
+            ): vol.All(vol.Coerce(float), vol.Range(min=1, max=10)),
+            vol.Optional("rdms_verified_until"): selector.DateSelector(),
+            vol.Required("rdms_live_authorized", default=False): bool,
+        }
+        schema = self.add_suggested_values_to_schema(vol.Schema(schema), opts)
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema({}),
+            data_schema=schema,
+            errors=errors,
             description_placeholders={
-                "status": status,
-                "paired_devices": str(paired),
+                "status": runtime.pairing_status.replace("_", " ").title(),
+                "paired_devices": str(
+                    sum(
+                        not d.get("revoked")
+                        for d in runtime.store.paired_devices.values()
+                    )
+                ),
             },
         )

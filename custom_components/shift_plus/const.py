@@ -1,11 +1,19 @@
 DOMAIN = "shift_plus"
 NAME = "Shift +"
-VERSION = "5.1.3"
+VERSION = "5.2.0"
 STORAGE_VERSION = 1
 STORAGE_KEY = "shift_plus.storage"
 LEGACY_PUBLIC_STORAGE_KEY = "shift_plus"
 PROTOCOL_VERSION = 2
-PLATFORMS = ["sensor", "binary_sensor", "calendar", "button", "image"]
+PLATFORMS = [
+    "sensor",
+    "binary_sensor",
+    "calendar",
+    "button",
+    "image",
+    "select",
+    "switch",
+]
 
 CONF_ROSTER_ID = "roster_id"
 CONF_UNIT_ID = "unit_id"

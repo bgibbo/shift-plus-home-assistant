@@ -21,6 +21,7 @@ from .const import (
     CONF_UNIT_ID,
     DOMAIN,
 )
+from .roster.booking_schedule import booking_events, rest_overtime_events
 from .roster.calculations import (
     leave_for_date,
     leave_totals,
@@ -31,6 +32,7 @@ from .roster.calculations import (
     work_boundaries,
 )
 from .roster.engine import Duty, RosterEngine
+from .roster.received_schedule import received_schedule, source_matches
 from .storage import ShiftPlusStore
 
 
@@ -38,6 +40,9 @@ from .storage import ShiftPlusStore
 class RuntimeData:
     coordinator: ShiftPlusCoordinator
     store: ShiftPlusStore
+    rdms_runner: Any = None
+    commissioning_runner: Any = None
+    rdms_observer: Any = None
     pairing: Any = None
     pairing_payload: dict[str, Any] | None = None
     pairing_qr: bytes | None = None
@@ -81,6 +86,7 @@ class ShiftPlusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> None:
         super().__init__(
             hass,
+            config_entry=entry,
             logger=__import__("logging").getLogger(__name__),
             name=DOMAIN,
             update_interval=timedelta(minutes=1),
@@ -159,8 +165,27 @@ class ShiftPlusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if start <= date.fromisoformat(item["date"]) <= end
                 )
             )
+        booking_days, booking_events, warnings = self.booking_schedule_for_display(now)
+        runner = getattr(self, "rdms_runner", None)
+        history = runner.ledger.history if runner else {}
+        for row in booking_days:
+            row["events"] = [
+                {
+                    **e,
+                    "status": history.get(e["id"], {}).get(
+                        "status",
+                        "scheduled"
+                        if datetime.fromisoformat(e["scheduled_at"]) > now
+                        else "past",
+                    ),
+                }
+                for e in row["events"]
+            ]
         return {
             "now": now,
+            "upcoming_rdms_bookings": booking_events,
+            "rdms_booking_days": booking_days,
+            "rdms_warnings": warnings,
             "duty": duty,
             "tomorrow": tomorrow,
             "next_duty": next_duty,
@@ -201,6 +226,124 @@ class ShiftPlusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "roster_id": roster_id,
             "unit_id": unit_id,
         }
+
+    def app_booking_schedule(self, now):
+        """Read only the authenticated app snapshot. Never calculate a fallback."""
+        warnings = []
+        try:
+            config = self.config
+            snapshots = self.store.records("rdms_schedule")
+            if len(snapshots) != 1:
+                raise ValueError("No current app booking schedule")
+            if self.store.sync.conflicts:
+                raise ValueError("Unresolved synchronisation conflicts")
+            if not source_matches(
+                snapshots[0],
+                overtime=self.store.records("overtime"),
+                leave=self.store.records("annual_leave"),
+                roster_settings=config.get("roster_schedule_settings"),
+            ):
+                raise ValueError(
+                    "Booking schedule is out of sync with roster or overtime"
+                )
+            rows, events = received_schedule(
+                snapshots[0],
+                roster_id=config[CONF_ROSTER_ID],
+                unit_id=config[CONF_UNIT_ID],
+                now=now,
+            )
+            return rows, events, warnings
+        except (ValueError, KeyError, TypeError) as error:
+            warnings.append(str(error))
+            return [], [], warnings
+
+    def booking_schedule_for_display(self, now):
+        """Use received timestamps when present, otherwise derive a simulation."""
+        if self.store.records("rdms_schedule"):
+            return self.app_booking_schedule(now)
+        if (
+            not getattr(self.store, "last_successful_sync", None)
+            or not self.store.records("active_configuration")
+            or self.store.sync.conflicts
+        ):
+            return [], [], ["A current, conflict-free roster sync is required"]
+        config = self.config
+        roster_id, unit_id = config[CONF_ROSTER_ID], config[CONF_UNIT_ID]
+        overtime = self.store.records("overtime")
+        leave = self.store.records("annual_leave")
+        today = now.astimezone(self.time_zone).date()
+        rows, events, warnings = (
+            [],
+            [],
+            [
+                "Times calculated in Home Assistant for simulation. Date-specific "
+                "roster "
+                "amendments and app-selected booking timestamps are not synchronized."
+            ],
+        )
+        try:
+            for offset in range(-1, 28):
+                day = today + timedelta(days=offset)
+                duty = self._configured(self.engine.duty(day, roster_id, unit_id))
+                ot = overtime_for_date(overtime, day)
+                absence = leave_for_date(leave, day)
+                daily_ot = [
+                    item for item in overtime if item["date"] == day.isoformat()
+                ]
+                if not duty.working and daily_ot:
+                    daily = rest_overtime_events(
+                        duty,
+                        daily_ot,
+                        leave=absence,
+                        time_zone=self.time_zone,
+                        include_briefing=bool(config.get(CONF_INCLUDE_BRIEFING, False)),
+                    )
+                else:
+                    daily = booking_events(
+                        duty,
+                        overtime=ot,
+                        leave=absence,
+                        time_zone=self.time_zone,
+                        include_briefing=bool(config.get(CONF_INCLUDE_BRIEFING, False)),
+                    )
+                    ot_display = (
+                        {key: ot[key] for key in ("start_minutes", "finish_minutes")}
+                        if ot
+                        else None
+                    )
+                    daily = [
+                        {**event, "duty_code": duty.code, "overtime": ot_display}
+                        for event in daily
+                    ]
+                events.extend(
+                    event
+                    for event in daily
+                    if datetime.fromisoformat(event["scheduled_at"]) > now
+                )
+                if offset >= 0:
+                    rows.append(
+                        {
+                            "date": day.isoformat(),
+                            "roster": duty.time_label or duty.code,
+                            "code": duty.code,
+                            "overtime": ot,
+                            "leave": absence,
+                            "events": daily,
+                        }
+                    )
+        except (ValueError, KeyError, TypeError) as error:
+            return [], [], [f"Cannot calculate booking schedule: {error}"]
+        events.sort(key=lambda event: datetime.fromisoformat(event["scheduled_at"]))
+        return rows, events, warnings
+
+    def is_current_booking(self, event):
+        _, events, warnings = self.booking_schedule_for_display(
+            dt_util.utcnow() - timedelta(seconds=3)
+        )
+        return not warnings and any(
+            e["id"] == event["id"] and e["scheduled_at"] == event["scheduled_at"]
+            for e in events
+        )
 
     def _configured(self, duty: Duty) -> Duty:
         config = self.config

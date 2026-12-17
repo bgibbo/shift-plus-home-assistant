@@ -100,6 +100,27 @@ async def test_setup_and_reload_load_rosters_in_executor(monkeypatch) -> None:
     monkeypatch.setattr(integration, "ShiftPlusCoordinator", Coordinator)
     monkeypatch.setattr(integration, "PairingManager", lambda *args: object())
 
+    class Runner:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def async_start(self, coordinator):
+            pass
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(integration, "RdmsRunner", Runner)
+
+    class Observer:
+        def __init__(self, *args):
+            pass
+
+        async def async_start(self, coordinator):
+            return lambda: None
+
+    monkeypatch.setattr(integration, "RdmsObserver", Observer)
+
     assert await integration.async_setup_entry(hass, entry)
     hass.data[DOMAIN].pop(entry.entry_id)
     assert await integration.async_setup_entry(hass, entry)

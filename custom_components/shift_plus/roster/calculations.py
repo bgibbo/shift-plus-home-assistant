@@ -44,15 +44,19 @@ def work_boundaries(
     )
     if not duty.working and overtime is None:
         roster_start = roster_end = None
-    start = roster_start or overtime_start
-    end = roster_end or overtime_end
+    start = (None if leave_portion == "fullDay" else roster_start) or overtime_start
+    end = (None if leave_portion == "fullDay" else roster_end) or overtime_end
     overtime_before = bool(
-        overtime_start and roster_start and overtime_start < roster_start
+        leave_portion != "fullDay"
+        and overtime_start
+        and roster_start
+        and overtime_start < roster_start
     )
     if overtime_before:
         start = overtime_start
     elif (
         start
+        and leave_portion != "fullDay"
         and include_briefing
         and duty.roster_id not in {"garda-staff", "personal-schedule"}
     ):

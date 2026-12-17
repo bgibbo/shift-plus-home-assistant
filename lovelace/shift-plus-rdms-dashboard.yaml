@@ -1,0 +1,18 @@
+title: Shift +
+resources:
+  - url: /shift_plus/shift-plus-roster-card.js?v=2026.12.17.4
+    type: module
+views:
+  - title: Shift +
+    path: shift-plus
+    type: panel
+    icon: mdi:calendar-account
+    badges: []
+    cards:
+      - type: custom:shift-plus-roster-card
+        title: Shift +
+        calendar_entity: sensor.shift_calendar
+        roster_entity: sensor.shift_active_roster
+        status_entity: sensor.shift_paired_devices
+        leave_entity: sensor.shift_annual_leave
+        overtime_entity: sensor.shift_overtime

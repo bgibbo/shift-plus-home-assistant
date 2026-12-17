@@ -9,7 +9,7 @@ from homeassistant.util import dt as dt_util
 
 from .coordinator import RuntimeData
 from .entity import ShiftPlusEntity
-from .roster.calculations import localize
+from .roster.calculations import _overtime_range, localize
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
@@ -47,6 +47,7 @@ class ShiftPlusCalendar(ShiftPlusEntity, CalendarEntity):
     def _events(self, start: datetime, end: datetime) -> list[CalendarEvent]:
         if self.kind == "roster":
             events = []
+            overtime = self.runtime.store.records("overtime")
             current = start.date()
             while current <= end.date():
                 duty = self.runtime.coordinator._configured(
@@ -70,6 +71,22 @@ class ShiftPlusCalendar(ShiftPlusEntity, CalendarEntity):
                             description=duty.time_label,
                         )
                     )
+                if not duty.working:
+                    for item in overtime:
+                        if item["date"] != current.isoformat():
+                            continue
+                        begin, finish = _overtime_range(
+                            current, item, time_zone=self.runtime.coordinator.time_zone
+                        )
+                        events.append(
+                            CalendarEvent(
+                                start=begin,
+                                end=finish,
+                                summary="Overtime",
+                                description=item.get("description"),
+                                uid=item["id"],
+                            )
+                        )
                 current += timedelta(days=1)
             return events
         if self.kind == "annual_leave":

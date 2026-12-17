@@ -9,11 +9,11 @@ For a normal storage-mode dashboard, install Shift + through Marketplace or HACS
 ```yaml
 type: custom:shift-plus-roster-card
 title: Shift + roster
-calendar_entity: sensor.shift_calendar
-roster_entity: sensor.shift_active_roster
-status_entity: sensor.shift_paired_devices
-leave_entity: sensor.shift_annual_leave
-overtime_entity: sensor.shift_overtime
+calendar_entity: sensor.shift_roster_calendar
+roster_entity: sensor.shift_roster_active_roster
+status_entity: sensor.shift_roster_paired_devices
+leave_entity: sensor.shift_roster_leave_remaining
+overtime_entity: sensor.shift_roster_overtime
 font_size: medium
 calendar_cell_size: comfortable
 layout_density: comfortable

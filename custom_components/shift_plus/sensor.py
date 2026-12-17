@@ -32,6 +32,12 @@ def _iso(value: datetime | None) -> datetime | None:
 
 SENSORS = (
     ShiftPlusSensorDescription(
+        key="upcoming_rdms_bookings",
+        name="Upcoming RDMS Bookings",
+        value_fn=lambda d: len(d["upcoming_rdms_bookings"]),
+        attrs_fn=lambda d: {"bookings": d["upcoming_rdms_bookings"]},
+    ),
+    ShiftPlusSensorDescription(
         key="current_shift",
         name="Current shift",
         value_fn=lambda d: d["duty"].category,
@@ -214,7 +220,7 @@ class AndroidPairingStatusSensor(ShiftPlusEntity, SensorEntity):
     _attr_name = "Android pairing status"
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["ready", "qr_available", "paired", "expired"]
-    _attr_entity_category = EntityCategory.CONFIG
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, runtime: RuntimeData) -> None:
         super().__init__(runtime.coordinator, "android_pairing_status")
@@ -284,6 +290,65 @@ class ShiftPlusSensor(ShiftPlusEntity, SensorEntity):
             }
         if self.entity_description.key == "conflicts":
             return {"unresolved": self.runtime.store.sync.conflict_summaries()}
+        if self.entity_description.key == "upcoming_rdms_bookings":
+            runner = self.runtime.rdms_runner
+            history = runner.ledger.history if runner else {}
+            observer = getattr(self.runtime, "rdms_observer", None)
+            activated = observer.activations if observer else []
+            return {
+                "bookings": self.coordinator.data["upcoming_rdms_bookings"],
+                "days": self.coordinator.data["rdms_booking_days"],
+                "last_successful_sync": self.runtime.store.last_successful_sync,
+                "sync_status": self.runtime.store.sync_status,
+                "warnings": [
+                    *self.coordinator.data.get("rdms_warnings", []),
+                    *self.runtime.store.sync_details.get("warnings", []),
+                    *(
+                        ["No successful synchronisation recorded"]
+                        if not self.runtime.store.last_successful_sync
+                        else []
+                    ),
+                    *(
+                        ["Unresolved sync conflicts"]
+                        if self.runtime.store.sync.conflicts
+                        else []
+                    ),
+                ],
+                "last_relay_activations": activated[:10],
+                "execution_enabled": bool(
+                    runner and runner.effective_mode in ("Live", "Commissioning")
+                ),
+                "execution_mode": runner.effective_mode.lower()
+                if runner
+                else "disabled",
+                "commissioning_watch": bool(
+                    runner and runner.watch_baseline is not None
+                ),
+                "pulse_seconds": runner.options.get("rdms_pulse_seconds", 2)
+                if runner
+                else 2,
+                "next_book_on": next(
+                    (
+                        e["scheduled_at"]
+                        for e in self.coordinator.data["upcoming_rdms_bookings"]
+                        if e["kind"] == "on"
+                    ),
+                    None,
+                ),
+                "next_book_off": next(
+                    (
+                        e["scheduled_at"]
+                        for e in self.coordinator.data["upcoming_rdms_bookings"]
+                        if e["kind"] == "off"
+                    ),
+                    None,
+                ),
+                "last_simulations": sorted(
+                    (r for r in history.values() if r.get("status") == "simulated"),
+                    key=lambda r: r.get("completed_at", ""),
+                    reverse=True,
+                )[:10],
+            }
         return (
             self.entity_description.attrs_fn(self.coordinator.data)
             if self.entity_description.attrs_fn

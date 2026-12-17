@@ -65,3 +65,23 @@ set_active_schedule:
     unit_id: {required: true, selector: {text: {}}}
     organisation_name: {selector: {text: {}}}
     include_tour_briefing: {selector: {boolean: {}}}
+
+rdms_arm_rest_overtime_test:
+  name: Arm RDMS rest overtime physical test
+  description: Arms only today's future synchronized rest-overtime pair. Disable automatic bookings and physically disconnect the receiving device first. Restart cancels the test.
+  fields:
+    receiving_device_disconnected:
+      name: Receiving device physically disconnected
+      required: true
+      selector:
+        boolean:
+
+rdms_watch_rest_overtime_test:
+  name: Watch for new rest overtime physical test
+  description: Wait until local midnight for one newly synchronized rest-overtime entry today. Bookings must be disabled and the receiving device physically disconnected. Restart or disabling the master control cancels the watch.
+  fields:
+    receiving_device_disconnected:
+      name: Receiving device physically disconnected
+      required: true
+      selector:
+        boolean:

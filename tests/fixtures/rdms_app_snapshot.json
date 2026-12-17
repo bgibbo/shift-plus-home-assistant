@@ -1,0 +1,680 @@
+{
+  "schema": 1,
+  "timezone": "Europe/Dublin",
+  "roster_id": "non-core-2",
+  "unit_id": "unit-b",
+  "source": {
+    "roster_schedule_settings": {
+      "eightHourStartMinutes": 480
+    },
+    "overtime": [
+      {
+        "id": "ot",
+        "date": "2026-12-16",
+        "start_minutes": 480,
+        "finish_minutes": 1020
+      }
+    ],
+    "annual_leave": [
+      {
+        "id": "synthetic-leave",
+        "start_date": "2026-12-19",
+        "number_of_days": 1,
+        "day_portion": "morning"
+      }
+    ]
+  },
+  "amendments": [],
+  "days": [
+    {
+      "date": "2026-12-15",
+      "roster": "rest",
+      "code": "R",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": []
+    },
+    {
+      "date": "2026-12-16",
+      "roster": "rest",
+      "code": "R",
+      "amended": false,
+      "overtime": {
+        "id": "ot",
+        "date": "2026-12-16",
+        "start_minutes": 480,
+        "finish_minutes": 1020
+      },
+      "leave": null,
+      "events": [
+        {
+          "id": "db778312524448c3e5c5844695bbc7363d315a71811a29683cbbe026ab3511a0",
+          "kind": "on",
+          "duty_date": "2026-12-16",
+          "scheduled_at": "2026-12-16T07:55:00Z"
+        },
+        {
+          "id": "f9e03dd9b46594822a61bcbe4c7737b0de0eecb99fdcaf66c21e1e576697ae0a",
+          "kind": "off",
+          "duty_date": "2026-12-16",
+          "scheduled_at": "2026-12-16T17:02:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "roster": "rest",
+      "code": "R",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": []
+    },
+    {
+      "date": "2026-12-18",
+      "roster": "07:00-17:00",
+      "code": "A",
+      "amended": true,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "d3f76ffa8c44136024039eac6a1b471b5befaf96c34544041e64f46294802d8c",
+          "kind": "on",
+          "duty_date": "2026-12-18",
+          "scheduled_at": "2026-12-18T06:40:00Z"
+        },
+        {
+          "id": "8a46f3ed2c770ee1b00df6d2abf9b6a385c0ba3a58958e45448377f47fcc181f",
+          "kind": "off",
+          "duty_date": "2026-12-18",
+          "scheduled_at": "2026-12-18T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-19",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": {
+        "day_portion": "morning"
+      },
+      "events": [
+        {
+          "id": "50a195a098570fb39b40a1648bfca709401e861b1f26cd07c0c9fab2bb9885e1",
+          "kind": "off",
+          "duty_date": "2026-12-19",
+          "scheduled_at": "2026-12-19T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-20",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "c7b47b4a81ce626793924dacb4df9c2d206e39ac8abe5306a37b716cae80f91f",
+          "kind": "on",
+          "duty_date": "2026-12-20",
+          "scheduled_at": "2026-12-20T06:40:00Z"
+        },
+        {
+          "id": "91473baa9ee73e3ff4ad5d316c9b0a1e9eef9fd8dfd157738a1c43d996ff914f",
+          "kind": "off",
+          "duty_date": "2026-12-20",
+          "scheduled_at": "2026-12-20T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-21",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "6c2724a852bee37dcb97c0a8e92593a4bd9917db402dd31f04b5686f4bbbdea4",
+          "kind": "on",
+          "duty_date": "2026-12-21",
+          "scheduled_at": "2026-12-21T06:40:00Z"
+        },
+        {
+          "id": "0f8a48b7ea098e0239207324888b45ca54bdca3737d3d5ca2dca8bf5da003e0e",
+          "kind": "off",
+          "duty_date": "2026-12-21",
+          "scheduled_at": "2026-12-21T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-22",
+      "roster": "rest",
+      "code": "R",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": []
+    },
+    {
+      "date": "2026-12-23",
+      "roster": "rest",
+      "code": "R",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": []
+    },
+    {
+      "date": "2026-12-24",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "ad2d84a26c7344c96ae992722a5f401b9b01167bda6173c3d52548eeef11535c",
+          "kind": "on",
+          "duty_date": "2026-12-24",
+          "scheduled_at": "2026-12-24T06:40:00Z"
+        },
+        {
+          "id": "388478b1d1ca7abc80e4757fe35de7797a6f20fb99b4316827cf2a44ff0493f5",
+          "kind": "off",
+          "duty_date": "2026-12-24",
+          "scheduled_at": "2026-12-24T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-25",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "f618b1d5af3a547f22575e16b8834e785e50c1fa78954c0453dedb45cb0784df",
+          "kind": "on",
+          "duty_date": "2026-12-25",
+          "scheduled_at": "2026-12-25T06:40:00Z"
+        },
+        {
+          "id": "f15848702ce2b00eaafc5ea7cadd09110929a9ee6f603a70c523a3b47a80b123",
+          "kind": "off",
+          "duty_date": "2026-12-25",
+          "scheduled_at": "2026-12-25T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-26",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "dae8c1c9d6a2153af97b18b2a236f2e5c44308b5c7d70879b95c97b566816e9e",
+          "kind": "on",
+          "duty_date": "2026-12-26",
+          "scheduled_at": "2026-12-26T06:40:00Z"
+        },
+        {
+          "id": "aadaa27f4b4c344a9086b68554e96b14d29d524a656edccafcfc2d26a02958af",
+          "kind": "off",
+          "duty_date": "2026-12-26",
+          "scheduled_at": "2026-12-26T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "0cf8100d1bc6934e76155ad119bfe28f9d2cf2ff4667df1f5241936384b154e0",
+          "kind": "on",
+          "duty_date": "2026-12-27",
+          "scheduled_at": "2026-12-27T06:40:00Z"
+        },
+        {
+          "id": "78375d57429126474119c6441b463119e91b00d816a639d32f107f19cb19d00a",
+          "kind": "off",
+          "duty_date": "2026-12-27",
+          "scheduled_at": "2026-12-27T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-28",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "4cc5e69a058e61afa9a519faa9f3fe88159bf6c2c878e11606ea3ea876f2a1bf",
+          "kind": "on",
+          "duty_date": "2026-12-28",
+          "scheduled_at": "2026-12-28T06:40:00Z"
+        },
+        {
+          "id": "f332f6acd02f81414942a8f5b31312b1bb1eb185e33dd8bc9ddb4272e2b389dd",
+          "kind": "off",
+          "duty_date": "2026-12-28",
+          "scheduled_at": "2026-12-28T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-29",
+      "roster": "rest",
+      "code": "R",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": []
+    },
+    {
+      "date": "2026-12-30",
+      "roster": "rest",
+      "code": "R",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": []
+    },
+    {
+      "date": "2026-12-31",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "5d524abd4e74a1cd1227e4e7fbec05824e42ed5f92e06e62dcf1e48cb1d18c25",
+          "kind": "on",
+          "duty_date": "2026-12-31",
+          "scheduled_at": "2026-12-31T06:40:00Z"
+        },
+        {
+          "id": "8564b7e8a7ca7728389d4f4996a9fe451739e2c2fd3771bcebb5e6e6a3b5bf24",
+          "kind": "off",
+          "duty_date": "2026-12-31",
+          "scheduled_at": "2026-12-31T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-01",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "9142fd19608847dd86db5b059aa19255306de05ff02b46e2e530a17385d04e93",
+          "kind": "on",
+          "duty_date": "2027-01-01",
+          "scheduled_at": "2027-01-01T06:40:00Z"
+        },
+        {
+          "id": "ad41439a379000f1bd905e0c9b0c374d944815ec5d8c3f4598f0cf28dd3b25a9",
+          "kind": "off",
+          "duty_date": "2027-01-01",
+          "scheduled_at": "2027-01-01T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-02",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "5eed639d3629d8d387789e9f047482fea0c14bfa645e626c6aa61c05c6d2d85b",
+          "kind": "on",
+          "duty_date": "2027-01-02",
+          "scheduled_at": "2027-01-02T06:40:00Z"
+        },
+        {
+          "id": "a8d71dabf4e7a400949a1f7ccfa64ceee6341d641cc2669c350f5bb0474828b4",
+          "kind": "off",
+          "duty_date": "2027-01-02",
+          "scheduled_at": "2027-01-02T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-03",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "efd5dda0bdaa9fb57bd46d2e369724f0628a9e4a993976453bc8cdffba5b149d",
+          "kind": "on",
+          "duty_date": "2027-01-03",
+          "scheduled_at": "2027-01-03T06:40:00Z"
+        },
+        {
+          "id": "ef6645b4cd6abfdd249b5717a829e29b488d65723f6b102c851a224ffd7450e2",
+          "kind": "off",
+          "duty_date": "2027-01-03",
+          "scheduled_at": "2027-01-03T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-04",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "82aabeac3b42f7768442980549e9863648c86aeb0f30eff3661b3ff870364627",
+          "kind": "on",
+          "duty_date": "2027-01-04",
+          "scheduled_at": "2027-01-04T06:40:00Z"
+        },
+        {
+          "id": "994768be4f7a79506d12c9f0821fd6c535e800879362f12b771b4a20c500542f",
+          "kind": "off",
+          "duty_date": "2027-01-04",
+          "scheduled_at": "2027-01-04T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-05",
+      "roster": "rest",
+      "code": "R",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": []
+    },
+    {
+      "date": "2027-01-06",
+      "roster": "rest",
+      "code": "R",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": []
+    },
+    {
+      "date": "2027-01-07",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "17211b8e564b9013a488fef2a4d0c4abd85139762e11dd7226e2e557d827629b",
+          "kind": "on",
+          "duty_date": "2027-01-07",
+          "scheduled_at": "2027-01-07T06:40:00Z"
+        },
+        {
+          "id": "f21d678361af03c3315b17bade8fcb9619d57a31fa7564b3859208c303f09e7b",
+          "kind": "off",
+          "duty_date": "2027-01-07",
+          "scheduled_at": "2027-01-07T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-08",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "d8f4a85f8e0b6d08542ad35b9bc80c155acdd7387187d13ff092e957b7616967",
+          "kind": "on",
+          "duty_date": "2027-01-08",
+          "scheduled_at": "2027-01-08T06:40:00Z"
+        },
+        {
+          "id": "1d63c40db11f05ef811bc54baa8301520d0f4f382ed22affd1c5c7777c1576ef",
+          "kind": "off",
+          "duty_date": "2027-01-08",
+          "scheduled_at": "2027-01-08T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-09",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "999e3256b1d623c1a604e73a755020a45141362f018510061ff8485e8ae382f9",
+          "kind": "on",
+          "duty_date": "2027-01-09",
+          "scheduled_at": "2027-01-09T06:40:00Z"
+        },
+        {
+          "id": "ac9fa23768e6f6ced6a3b7ff9d018b0b1e866d80123a9fa9be5d41eaf7209e91",
+          "kind": "off",
+          "duty_date": "2027-01-09",
+          "scheduled_at": "2027-01-09T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-10",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "0b42f046fb0539011b3780c76ed2aaccf1b86a76c38427fb23a043eb81cb7b51",
+          "kind": "on",
+          "duty_date": "2027-01-10",
+          "scheduled_at": "2027-01-10T06:40:00Z"
+        },
+        {
+          "id": "f283c81d9fbe2791d260c35b42d6295d63a93c100d342877f1b7c761149e5f0c",
+          "kind": "off",
+          "duty_date": "2027-01-10",
+          "scheduled_at": "2027-01-10T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-11",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "88c8172aa1f91c1e41e91e31e6c709b9bea29c3676cd3e8e23be106507e8ae91",
+          "kind": "on",
+          "duty_date": "2027-01-11",
+          "scheduled_at": "2027-01-11T06:40:00Z"
+        },
+        {
+          "id": "c774b39bcf7ab120d036acc528d442cf041443f018224e60f9d4b0a0cfaae4e0",
+          "kind": "off",
+          "duty_date": "2027-01-11",
+          "scheduled_at": "2027-01-11T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-12",
+      "roster": "rest",
+      "code": "R",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": []
+    },
+    {
+      "date": "2027-01-13",
+      "roster": "rest",
+      "code": "R",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": []
+    },
+    {
+      "date": "2027-01-14",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "5871edc442a7c73c19c4697461e732da4895c443242722fa800ec8a03ad7a41c",
+          "kind": "on",
+          "duty_date": "2027-01-14",
+          "scheduled_at": "2027-01-14T06:40:00Z"
+        },
+        {
+          "id": "ac3b598059cea0e1537045b5de0dc3a750262a947241aaf61c23aced8f574afd",
+          "kind": "off",
+          "duty_date": "2027-01-14",
+          "scheduled_at": "2027-01-14T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-15",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "a1218063f41250ce1197a6bf6ab600873aa95ba32131ad6ba3f4193e50e3654f",
+          "kind": "on",
+          "duty_date": "2027-01-15",
+          "scheduled_at": "2027-01-15T06:40:00Z"
+        },
+        {
+          "id": "fc849f1f01b3d89613ea1695aee3f3a71f96241766e353c1b0d4f736c86fc921",
+          "kind": "off",
+          "duty_date": "2027-01-15",
+          "scheduled_at": "2027-01-15T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-16",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "ec927860a97483e70d1626306341ae3a1a6c055f4e38ae8b21091e37acd8a72f",
+          "kind": "on",
+          "duty_date": "2027-01-16",
+          "scheduled_at": "2027-01-16T06:40:00Z"
+        },
+        {
+          "id": "10c9ee27a13983ea38939873e45dc276c14b7d3cef57e58fd1e09d85ea09d32f",
+          "kind": "off",
+          "duty_date": "2027-01-16",
+          "scheduled_at": "2027-01-16T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-17",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "a817ca9c637837eae416c4f3054b2fab539ab0a70567ae1b9637e6b0a97f8e40",
+          "kind": "on",
+          "duty_date": "2027-01-17",
+          "scheduled_at": "2027-01-17T06:40:00Z"
+        },
+        {
+          "id": "a16511026a60646283b925cc76cb902419161ee8cb5136f9f8b62acff78548d8",
+          "kind": "off",
+          "duty_date": "2027-01-17",
+          "scheduled_at": "2027-01-17T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-18",
+      "roster": "07:00-17:00",
+      "code": "E",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": [
+        {
+          "id": "3c3d50b9933164057b7fa676cc479dbd4c9c529cb3476f4a81fed482440ae2a4",
+          "kind": "on",
+          "duty_date": "2027-01-18",
+          "scheduled_at": "2027-01-18T06:40:00Z"
+        },
+        {
+          "id": "bd216c59c033936c6a71dbd423f334f1d63b8c152da6d1717a47a135b09721af",
+          "kind": "off",
+          "duty_date": "2027-01-18",
+          "scheduled_at": "2027-01-18T17:05:00Z"
+        }
+      ]
+    },
+    {
+      "date": "2027-01-19",
+      "roster": "rest",
+      "code": "R",
+      "amended": false,
+      "overtime": null,
+      "leave": null,
+      "events": []
+    }
+  ]
+}

@@ -242,6 +242,14 @@ class SyncView(HomeAssistantView):
                 "received_operations": len(records),
                 "applied_operations": store.sync.cursor - cursor_before,
                 "conflicts": len(store.sync.conflicts),
+                "received_record_types": {
+                    kind: sum(r.record_type == kind for r in records)
+                    for kind in sorted({r.record_type for r in records})
+                },
+                "outcome_counts": {
+                    kind: sum(o["outcome"] == kind for o in outcomes)
+                    for kind in sorted({o["outcome"] for o in outcomes})
+                },
             }
             # Force a completed calculation, not a debounced refresh request.
             await runtime.coordinator.async_refresh()

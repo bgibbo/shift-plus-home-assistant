@@ -46,7 +46,7 @@ const renderCard = (states) => {
   const card = new ShiftPlusRosterCard();
   card.querySelectorAll = () => [];
   card.querySelector = () => null;
-  card.setConfig({});
+  card.setConfig({ calendar_entity: "sensor.shift_calendar" });
   card.hass = { states };
   return card.innerHTML;
 };
@@ -85,6 +85,8 @@ const configured = new ShiftPlusRosterCard();
 configured.querySelectorAll = () => [];
 configured.querySelector = () => null;
 configured.setConfig({
+  calendar_entity: "sensor.shift_calendar",
+  roster_entity: "sensor.shift_active_roster",
   font_size: "large",
   calendar_cell_size: "spacious",
   layout_density: "compact",
@@ -110,7 +112,7 @@ assert.match(configured.innerHTML, new RegExp(rosterName));
 
 ;(async () => {
 const remoteCard = new ShiftPlusRosterCard();
-remoteCard.setConfig({});
+remoteCard.setConfig({ calendar_entity: "sensor.shift_calendar" });
 remoteCard.month = new Date(2027, 1, 1);
 let remoteRenderCount = 0;
 remoteCard.render = () => { remoteRenderCount += 1; };
@@ -153,7 +155,7 @@ assert.equal(remoteCard._calendarData().days[0].duty, "L");
 assert.equal(remoteRenderCount, 2, "historical remote data re-renders the calendar");
 
 const mismatchedCard = new ShiftPlusRosterCard();
-mismatchedCard.setConfig({});
+mismatchedCard.setConfig({ calendar_entity: "sensor.shift_calendar" });
 mismatchedCard.month = new Date(2027, 1, 1);
 mismatchedCard.render = () => {};
 mismatchedCard._hass = {
@@ -165,7 +167,7 @@ assert.match(mismatchedCard._monthLoadErrors.get("2027-02"), /versions do not ma
 assert.ok(mismatchedCard._unavailableMonths.has("2027-02"));
 
 const failedCard = new ShiftPlusRosterCard();
-failedCard.setConfig({});
+failedCard.setConfig({ calendar_entity: "sensor.shift_calendar" });
 failedCard.month = new Date(2027, 2, 1);
 let failedRenderCount = 0;
 failedCard.render = () => { failedRenderCount += 1; };

@@ -47,11 +47,11 @@ The integration adds pairing controls and schedule entities to the Shift + devic
 ```yaml
 type: custom:shift-plus-roster-card
 title: Shift + roster
-calendar_entity: sensor.shift_calendar
-roster_entity: sensor.shift_active_roster
-status_entity: sensor.shift_paired_devices
-leave_entity: sensor.shift_annual_leave
-overtime_entity: sensor.shift_overtime
+calendar_entity: sensor.shift_roster_calendar
+roster_entity: sensor.shift_roster_active_roster
+status_entity: sensor.shift_roster_paired_devices
+leave_entity: sensor.shift_roster_leave_remaining
+overtime_entity: sensor.shift_roster_overtime
 font_size: medium
 calendar_cell_size: comfortable
 layout_density: comfortable
@@ -72,3 +72,7 @@ For normal storage-mode dashboards, the integration registers the card resource 
 ## Development
 
 Contributor setup and validation commands are in [docs/development.md](docs/development.md). The project is maintained by **GIBBO** and licensed under the [MIT License](LICENSE).
+
+## Optional RDMS booking
+
+RDMS is disabled by default. See [RDMS installation, control and recovery](docs/rdms.md) and the [supplied RDMS dashboard](lovelace/shift-plus-rdms-dashboard.yaml). The standard dashboard remains available for installations without RDMS.
