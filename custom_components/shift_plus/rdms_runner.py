@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import csv
 import io
+import logging
 from datetime import datetime, timedelta
 
 from homeassistant.helpers.event import async_track_point_in_utc_time
@@ -19,6 +20,8 @@ from .rdms_config import (
     test_ready,
 )
 from .roster.booking_ledger import BookingLedger
+
+_LOGGER = logging.getLogger(__name__)
 
 
 async def async_book_pulse(hass, entity, seconds, observations):
@@ -122,17 +125,26 @@ class RdmsRunner:
         await self.store.async_save(self.ledger.snapshot())
         await self.async_reconcile()
         self.remove_listener = coordinator.async_add_listener(self._updated)
-        if (
-            self.mode == "Live"
-            and self.options.get("rdms_disconnected_test_authorized")
-            and self._enabled()
+        if self.mode == "Live" and self.options.get(
+            "rdms_disconnected_test_authorized"
         ):
-            until = datetime.fromisoformat(self.options["rdms_test_until"])
+            try:
+                until = datetime.fromisoformat(self.options["rdms_test_until"])
+                if until.tzinfo is None or until <= dt_util.utcnow():
+                    await self._async_test_expired(None)
+                    return
+            except (KeyError, ValueError, TypeError):
+                await self._async_test_expired(None)
+                return
             self.expiry_cancel = async_track_point_in_utc_time(
                 self.hass, self._async_test_expired, until
             )
-        elif self.mode == "Live" and not self._enabled():
-            await self._async_test_expired(None)
+        # Temporary sync/readiness failures must not erase the user's authorization.
+        # Dispatch still checks readiness on every attempt.
+        if self.mode == "Live" and not self._enabled():
+            _LOGGER.warning(
+                "RDMS armed but execution is blocked: %s", self.block_reason()
+            )
 
     async def _async_test_expired(self, _now):
         """Stop execution and persist OFF when authorization is no longer valid."""
@@ -163,6 +175,17 @@ class RdmsRunner:
             return "Disabled"
         return self.mode
 
+    def block_reason(self):
+        if self.mode == "Disabled":
+            return "Automatic bookings are disabled"
+        if self.mode == "Live" and not execution_ready(self.options, self.coordinator):
+            from .rdms_config import sync_fresh
+
+            if not sync_fresh(self.coordinator.store, dt_util.utcnow()):
+                return "Roster sync is stale, incomplete or has conflicts"
+            return "Live authorization or roster verification is invalid"
+        return None
+
     def _enabled(self):
         return (
             self.mode == "Commissioning"
@@ -178,7 +201,7 @@ class RdmsRunner:
             events = list(self.coordinator.data["upcoming_rdms_bookings"])
             if self.timers:
                 _, recent, _ = self.coordinator.booking_schedule_for_display(
-                    now - timedelta(seconds=2)
+                    now - timedelta(seconds=15)
                 )
                 events.extend(recent)
             if self.mode == "Commissioning":
@@ -191,20 +214,73 @@ class RdmsRunner:
             for key, (event, cancel) in list(self.timers.items()):
                 current = by_id.get(key)
                 if (
-                    not self._enabled()
+                    self.mode == "Disabled"
                     or not current
                     or current["scheduled_at"] != event["scheduled_at"]
                     or now - datetime.fromisoformat(event["scheduled_at"])
-                    > timedelta(seconds=2)
+                    > timedelta(seconds=5)
                 ):
                     cancel()
                     del self.timers[key]
                 elif datetime.fromisoformat(event["scheduled_at"]) <= now:
                     live_due.add(key)
+            old_history = set(self.ledger.history)
             self.ledger.reconcile(by_id.values(), now, live_due=live_due)
-            await self.store.async_save(self.ledger.snapshot())
-            if not self._enabled():
+            for key in set(self.ledger.history) - old_history:
+                record = self.ledger.history[key]
+                if record.get("status") == "missed" and self.mode == "Disabled":
+                    record["reason"] = (
+                        "Automatic bookings were disabled at the scheduled time"
+                    )
+                _LOGGER.warning(
+                    "RDMS missed %s %s: %s",
+                    record["kind"],
+                    record["scheduled_at"],
+                    record.get("reason", "Timer not dispatched"),
+                )
+            # Recover visibility for a current duty whose on time passed without
+            # a recorded attempt. Never dispatch or replay the historical event.
+            for row in self.coordinator.data.get("rdms_booking_days", []):
+                for event in row.get("events", []):
+                    if (
+                        event["kind"] == "on"
+                        and datetime.fromisoformat(event["scheduled_at"]) <= now
+                        and event["id"] not in self.ledger.history
+                        and event["id"] not in self.ledger.tasks
+                        and event["id"] not in self.timers
+                        and not self.ledger.matching_on(event)
+                        and any(
+                            e["kind"] == "off"
+                            and self.ledger.duty_pair(e) == self.ledger.duty_pair(event)
+                            and datetime.fromisoformat(e["scheduled_at"]) > now
+                            for e in row.get("events", [])
+                        )
+                    ):
+                        self.ledger.history[event["id"]] = {
+                            **event,
+                            "status": "missed",
+                            "reason": "No book-on recorded before deadline; no replay",
+                            "recorded_at": now.isoformat(),
+                        }
+                        _LOGGER.warning(
+                            "RDMS book-on missing at %s; no replay",
+                            event["scheduled_at"],
+                        )
+            # An off event cannot be sent without a confirmed matching on.
+            for key, event in list(self.ledger.tasks.items()):
+                if event["kind"] == "off" and not self.ledger.matching_on(event):
+                    future_on = any(
+                        e["kind"] == "on"
+                        and self.ledger.duty_pair(e) == self.ledger.duty_pair(event)
+                        for e in self.ledger.tasks.values()
+                    )
+                    if not future_on:
+                        self.ledger.record_skip(
+                            key, "skipped", "No confirmed matching book-on", now
+                        )
+            if self.mode == "Disabled":
                 self._cancel_timers()
+                await self.store.async_save(self.ledger.snapshot())
                 return
             for key, event in self.ledger.tasks.items():
                 when = datetime.fromisoformat(event["scheduled_at"])
@@ -213,6 +289,9 @@ class RdmsRunner:
                         self.hass, self._callback(key), when
                     )
                     self.timers[key] = (event, cancel)
+                    event["registered_at"] = dt_util.utcnow().isoformat()
+                    _LOGGER.debug("RDMS timer registered: %s %s", event["kind"], when)
+            await self.store.async_save(self.ledger.snapshot())
 
     async def async_disable(self):
         """Stop timers immediately; leave the calculated schedule intact."""
@@ -229,24 +308,45 @@ class RdmsRunner:
         async def run(_now):
             async with self.lock:
                 self.timers.pop(key, None)
-                if self.stopped or not self._enabled():
-                    return
-                if self.mode == "Commissioning":
-                    from .rdms_config import sync_fresh
-
-                    if not sync_fresh(self.coordinator.store, dt_util.utcnow()):
-                        self.mode = "Disabled"
-                        self.test_ids.clear()
-                        self._cancel_timers()
-                        return
                 pending = self.ledger.tasks.get(key)
-                if not pending or not self.coordinator.last_update_success:
+                if not pending:
                     return
-                if not booking_is_current(self.coordinator, pending, dt_util.utcnow()):
-                    self.ledger.tasks.pop(key, None)
+                now = dt_util.utcnow()
+                when = datetime.fromisoformat(pending["scheduled_at"])
+                if now < when:
+                    # Timer callbacks can arrive slightly early.
+                    cancel = async_track_point_in_utc_time(
+                        self.hass, self._callback(key), when
+                    )
+                    self.timers[key] = (pending, cancel)
+                    return
+                reason = None
+                status = "blocked"
+                if self.stopped or not self._enabled():
+                    reason = (
+                        "Automatic bookings are disabled or authorization is not ready"
+                    )
+                elif not self.coordinator.last_update_success:
+                    reason = "Home Assistant roster refresh failed"
+                elif not booking_is_current(self.coordinator, pending, now):
+                    status, reason = (
+                        "skipped",
+                        "Booking changed or is no longer current",
+                    )
+                elif pending["kind"] == "off" and not self.ledger.matching_on(pending):
+                    status, reason = "skipped", "No confirmed matching book-on"
+                elif now - when > timedelta(seconds=5):
+                    status, reason = (
+                        "missed",
+                        "Timer arrived after the execution window",
+                    )
+                if reason:
+                    self.ledger.record_skip(key, status, reason, now)
+                    _LOGGER.warning("RDMS %s %s: %s", pending["kind"], when, reason)
                     await self.store.async_save(self.ledger.snapshot())
+                    self.coordinator.async_update_listeners()
                     return
-                event = self.ledger.claim(key, dt_util.utcnow())
+                event = self.ledger.claim(key, now, tolerance=timedelta(seconds=5))
                 if event is None:
                     await self.store.async_save(self.ledger.snapshot())
                     return
@@ -261,6 +361,9 @@ class RdmsRunner:
                         and not execution_ready(self.options, self.coordinator)
                     ):
                         outcome = "failed"
+                        observations["reason"] = (
+                            "Relay configuration or authorization unavailable"
+                        )
                     else:
                         switches, seconds = settings
                         try:
@@ -270,13 +373,20 @@ class RdmsRunner:
                                 seconds,
                                 observations,
                             )
-                        except Exception:
+                        except Exception as error:
                             outcome = "uncertain"
+                            observations["reason"] = (
+                                f"Relay service failed: {type(error).__name__}: {error}"
+                            )
                 self.ledger.history[key].update(observations)
                 if self.mode == "Commissioning":
                     self.ledger.history[key]["commissioning"] = True
                 if self.mode == "Live" and test_ready(self.options, self.coordinator):
                     self.ledger.history[key]["authorized_test"] = True
+                if outcome == "uncertain" and "reason" not in observations:
+                    self.ledger.history[key]["reason"] = (
+                        "Relay state transition could not be confirmed"
+                    )
                 self.ledger.finish(key, outcome, dt_util.utcnow())
                 await self.store.async_save(self.ledger.snapshot())
                 notify = self.options.get("rdms_audit_notify")

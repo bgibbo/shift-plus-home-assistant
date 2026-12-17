@@ -108,7 +108,7 @@ def execution_ready(options, coordinator, now=None):
 def booking_is_current(coordinator, event, now):
     """Recalculate against the latest sync and permitted fallback."""
     _, events, warnings = coordinator.booking_schedule_for_display(
-        now - timedelta(seconds=2)
+        now - timedelta(seconds=15)
     )
     if warnings and not all(
         w.startswith("Times calculated in Home Assistant for simulation.")

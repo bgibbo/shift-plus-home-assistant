@@ -21,7 +21,15 @@ class RdmsMasterSwitch(ShiftPlusEntity, SwitchEntity):
 
     @property
     def is_on(self):
-        return self.entry.runtime_data.rdms_runner.effective_mode == "Live"
+        return self.entry.runtime_data.rdms_runner.mode == "Live"
+
+    @property
+    def extra_state_attributes(self):
+        runner = self.entry.runtime_data.rdms_runner
+        return {
+            "execution_ready": runner._enabled(),
+            "block_reason": runner.block_reason(),
+        }
 
     async def async_turn_on(self, **kwargs):
         mode = "Live"

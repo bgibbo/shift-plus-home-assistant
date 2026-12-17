@@ -191,7 +191,9 @@ async def test_arm_rejects_rest_without_overtime(monkeypatch):
 @pytest.mark.asyncio
 async def test_live_callback_requires_verified_current_schedule(monkeypatch):
     runner, hass, _ = setup_runner(monkeypatch, "Live")
-    runner.coordinator = SimpleNamespace(last_update_success=True)
+    runner.coordinator = SimpleNamespace(
+        last_update_success=True, async_update_listeners=lambda: None
+    )
     now = datetime.now(UTC)
     runner.ledger.tasks["a"] = {
         "id": "a",
@@ -295,3 +297,134 @@ def test_disconnected_authorization_expires_without_production_attestation():
     assert ready(opts, coord, now)
     assert execution_ready(opts, coord, now)
     assert not execution_ready(opts, coord, now + timedelta(minutes=6))
+
+
+def test_missed_edited_overtime_does_not_suppress_new_time():
+    from custom_components.shift_plus.roster.booking_ledger import BookingLedger
+
+    now = datetime.now(UTC)
+    old = {
+        "id": "old",
+        "duty_date": now.date().isoformat(),
+        "kind": "on",
+        "scheduled_at": (now - timedelta(minutes=10)).isoformat(),
+        "overtime_ids": ["ot"],
+        "booking_key": "roster|unit|day|ot|on",
+        "status": "missed",
+    }
+    edited = {
+        **old,
+        "id": "new",
+        "scheduled_at": (now + timedelta(minutes=10)).isoformat(),
+    }
+    ledger = BookingLedger({"history": {"old": old}})
+    ledger.reconcile([edited], now)
+    assert "new" in ledger.tasks
+    assert not ledger.matching_on(
+        {**edited, "kind": "off", "booking_key": "roster|unit|day|ot|off"}
+    )
+
+
+@pytest.mark.asyncio
+async def test_unmatched_off_is_recorded_without_relay(monkeypatch):
+    runner, hass, _ = setup_runner(monkeypatch, "Live")
+    now = datetime.now(UTC)
+    runner.coordinator = SimpleNamespace(
+        last_update_success=True, async_update_listeners=lambda: None
+    )
+    monkeypatch.setattr(runner, "_enabled", lambda: True)
+    monkeypatch.setattr(mod, "booking_is_current", lambda *args: True)
+    runner.ledger.tasks["off"] = {
+        "id": "off",
+        "kind": "off",
+        "duty_date": now.date().isoformat(),
+        "scheduled_at": (now - timedelta(seconds=1)).isoformat(),
+    }
+    await runner._callback("off")(now)
+    assert runner.ledger.history["off"]["status"] == "skipped"
+    assert runner.ledger.history["off"]["reason"] == "No confirmed matching book-on"
+    hass.services.async_call.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_due_registered_on_is_not_marked_missed_during_refresh(monkeypatch):
+    runner, _, _ = setup_runner(monkeypatch, "Simulation")
+    now = datetime.now(UTC)
+    on = {
+        "id": "on",
+        "kind": "on",
+        "duty_date": now.date().isoformat(),
+        "scheduled_at": (now - timedelta(seconds=1)).isoformat(),
+    }
+    off = {
+        "id": "off",
+        "kind": "off",
+        "duty_date": now.date().isoformat(),
+        "scheduled_at": (now + timedelta(minutes=10)).isoformat(),
+    }
+    runner.coordinator = SimpleNamespace(
+        data={
+            "upcoming_rdms_bookings": [off],
+            "rdms_booking_days": [{"events": [on, off]}],
+        },
+        booking_schedule_for_display=lambda _: ([], [on, off], []),
+        last_update_success=True,
+    )
+    runner.ledger.tasks["on"] = on
+    runner.timers["on"] = (on, lambda: None)
+    monkeypatch.setattr(
+        mod, "async_track_point_in_utc_time", lambda *args: lambda: None
+    )
+    await runner.async_reconcile()
+    assert "on" in runner.ledger.tasks
+    assert "on" not in runner.ledger.history
+    assert "on" in runner.timers
+
+
+@pytest.mark.asyncio
+async def test_real_overtime_identity_dispatches_once_and_pairs_off(monkeypatch):
+    from custom_components.shift_plus.roster.booking_schedule import (
+        rest_overtime_events,
+    )
+    from custom_components.shift_plus.roster.engine import RosterEngine
+
+    duty = RosterEngine().duty(datetime(2026, 12, 17).date(), "non-core-2", "unit-b")
+    events = rest_overtime_events(
+        duty,
+        [
+            {
+                "id": "overtime-1797465600000000",
+                "start_minutes": 1095,
+                "finish_minutes": 1110,
+            }
+        ],
+        leave=None,
+        time_zone=UTC,
+    )
+    runner, _, _ = setup_runner(monkeypatch, "Live")
+    runner.coordinator = SimpleNamespace(
+        last_update_success=True, async_update_listeners=lambda: None
+    )
+    runner.options = {
+        "rdms_on_switch": "switch.output6",
+        "rdms_off_switch": "switch.output5",
+        "rdms_pulse_seconds": 2,
+    }
+    monkeypatch.setattr(runner, "_enabled", lambda: True)
+    monkeypatch.setattr(mod, "execution_ready", lambda *args: True)
+    monkeypatch.setattr(mod, "test_ready", lambda *args: False)
+    monkeypatch.setattr(mod, "booking_is_current", lambda *args: True)
+    pulse = AsyncMock(return_value="relay_activated")
+    monkeypatch.setattr(mod, "async_book_pulse", pulse)
+    clock = SimpleNamespace(now=datetime.fromisoformat(events[0]["scheduled_at"]))
+    monkeypatch.setattr(mod.dt_util, "utcnow", lambda: clock.now)
+    runner.ledger.tasks.update({e["id"]: e for e in events})
+    for event in events:
+        clock.now = datetime.fromisoformat(event["scheduled_at"])
+        await runner._callback(event["id"])(clock.now)
+        await runner._callback(event["id"])(clock.now)
+    assert [call.args[1] for call in pulse.await_args_list] == [
+        "switch.output6",
+        "switch.output5",
+    ]
+    assert all(r["status"] == "relay_activated" for r in runner.ledger.history.values())

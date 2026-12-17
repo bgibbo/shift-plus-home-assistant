@@ -94,6 +94,9 @@ class BookingAuditView(HomeAssistantView):
                         "relay_activated",
                         "failed",
                         "uncertain",
+                        "missed",
+                        "blocked",
+                        "skipped",
                     ):
                         continue
                     result["records"].append(
@@ -102,7 +105,8 @@ class BookingAuditView(HomeAssistantView):
                             or record.get("completed_at")
                             or record.get("recorded_at"),
                             "kind": record["kind"],
-                            "result": record["status"],
+                            "result": record["status"]
+                            + (": " + record["reason"] if record.get("reason") else ""),
                             "category": "commissioning"
                             if record.get("commissioning")
                             else "authorized_test"
