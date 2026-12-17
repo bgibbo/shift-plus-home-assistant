@@ -82,6 +82,29 @@ def live_ready(options, coordinator, now=None):
     return True
 
 
+def test_ready(options, coordinator, now=None):
+    """Allow explicitly authorized disconnected testing until its fixed deadline."""
+    now = now or dt_util.utcnow()
+    try:
+        until = datetime.fromisoformat(str(options["rdms_test_until"]))
+        return (
+            options.get("rdms_disconnected_test_authorized") is True
+            and until.tzinfo is not None
+            and now < until
+            and bool(relay_settings(options))
+            and sync_fresh(coordinator.store, now)
+        )
+    except (KeyError, ValueError, TypeError):
+        return False
+
+
+def execution_ready(options, coordinator, now=None):
+    """Production verification remains required outside an authorized test."""
+    if options.get("rdms_disconnected_test_authorized") is True:
+        return test_ready(options, coordinator, now)
+    return live_ready(options, coordinator, now)
+
+
 def booking_is_current(coordinator, event, now):
     """Recalculate against the latest sync and permitted fallback."""
     _, events, warnings = coordinator.booking_schedule_for_display(

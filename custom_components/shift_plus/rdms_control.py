@@ -1,16 +1,14 @@
 """Shared backend for RDMS dashboard controls."""
 
-from .rdms_config import live_ready, mode_for
+from .rdms_config import execution_ready, mode_for
 
 
 async def async_change_mode(hass, entry, mode):
     if mode not in ("Disabled", "Simulation", "Live"):
         raise ValueError("Invalid RDMS mode")
     runtime = entry.runtime_data
-    if mode == "Live" and not live_ready(entry.options, runtime.coordinator):
-        raise ValueError(
-            "Configure switches, confirm reconnection and verify the roster first"
-        )
+    if mode == "Live" and not execution_ready(entry.options, runtime.coordinator):
+        raise ValueError("RDMS authorization required")
     options = dict(entry.options)
     previous = mode_for(options)
     if mode != "Disabled":

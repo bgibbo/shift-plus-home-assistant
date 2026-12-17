@@ -16,7 +16,7 @@ from homeassistant.helpers.start import async_at_started
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
-ROSTER_CARD_VERSION = "2026.12.17.4"
+ROSTER_CARD_VERSION = "2026.12.17.5"
 FRONTEND_STATIC_URL = f"/{DOMAIN}/shift-plus-roster-card.js"
 FRONTEND_RESOURCE_URL = f"{FRONTEND_STATIC_URL}?v={ROSTER_CARD_VERSION}"
 _FRONTEND_RESOURCE = {"url": FRONTEND_RESOURCE_URL, "res_type": "module"}
@@ -105,6 +105,8 @@ class BookingAuditView(HomeAssistantView):
                             "result": record["status"],
                             "category": "commissioning"
                             if record.get("commissioning")
+                            else "authorized_test"
+                            if record.get("authorized_test")
                             else category,
                         }
                     )

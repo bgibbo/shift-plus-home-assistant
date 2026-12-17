@@ -1,6 +1,6 @@
 DOMAIN = "shift_plus"
 NAME = "Shift +"
-VERSION = "5.2.0"
+VERSION = "5.3.0"
 STORAGE_VERSION = 1
 STORAGE_KEY = "shift_plus.storage"
 LEGACY_PUBLIC_STORAGE_KEY = "shift_plus"
@@ -11,7 +11,6 @@ PLATFORMS = [
     "calendar",
     "button",
     "image",
-    "select",
     "switch",
 ]
 

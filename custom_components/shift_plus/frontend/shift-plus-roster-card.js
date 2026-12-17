@@ -12,7 +12,7 @@ const ANDROID_CALENDAR = Object.freeze({
   today: "#C81E1E",
   overtime: "#20242A",
 });
-const ROSTER_CARD_VERSION = "2026.12.17.4";
+const ROSTER_CARD_VERSION = "2026.12.17.5";
 
 const PRESENTATION = Object.freeze({
   font_size: Object.freeze({ small: ".9", medium: "1", large: "1.12" }),
@@ -113,8 +113,7 @@ class ShiftPlusRosterCard extends HTMLElementBase {
       const entity = this._entity(key, ({calendar_entity:"calendar", roster_entity:"active roster", status_entity:"paired devices", leave_entity:"annual leave", overtime_entity:"overtime", booking_entity:"upcoming rdms bookings"})[key]);
       return entity ? [entity.state, entity.attributes] : null;
     }));
-    const controls = JSON.stringify([this._controlEntity("select", "rdms booking mode")?.state,
-      this._controlEntity("switch", "rdms automatic bookings")?.state]);
+    const controls = JSON.stringify(this._controlEntity("switch", "rdms automatic bookings")?.state);
     if (signature !== this._signature || controls !== this._controlSignature) {
       this._controlSignature = controls;
       this._signature = signature;
@@ -248,22 +247,9 @@ class ShiftPlusRosterCard extends HTMLElementBase {
       e.attributes?.friendly_name?.toLowerCase().endsWith(suffix));
   }
 
-  _controlPanel() {
-    const a = this._entity("booking_entity", "upcoming rdms bookings")?.attributes ?? {};
-    const mode = this._controlEntity("select", "rdms booking mode");
+  _bookingControl() {
     const master = this._controlEntity("switch", "rdms automatic bookings");
-    const fmt = v => {
-      if (!v || !Number.isFinite(Date.parse(v))) return "—";
-      return new Intl.DateTimeFormat("en-IE", {timeZone:"Europe/Dublin", weekday:"short",
-        day:"numeric", month:"short", hour:"2-digit", minute:"2-digit", hourCycle:"h23"}).format(new Date(v));
-    };
-    return `<div class="control-status">${escapeHtml(a.execution_mode ?? "disabled")}${a.commissioning_watch ? " · awaiting new rest overtime" : ""} · ${escapeHtml(a.pulse_seconds ?? 2)} s pulse</div>
-      <label><input type="checkbox" data-rdms-master ${master?.state === "on" ? "checked" : ""} ${master ? "" : "disabled"}> Automatic bookings</label>
-      <label>Mode <select data-rdms-mode ${mode ? "" : "disabled"}>${["Disabled","Simulation","Live"].map(v =>
-        `<option value="${v}" ${mode?.state === v ? "selected" : ""}>${v}</option>`).join("")}</select></label>
-      <div class="meta">Next on ${escapeHtml(fmt(a.next_book_on))} · Next off ${escapeHtml(fmt(a.next_book_off))}</div>
-      <div class="meta">Last sync ${escapeHtml(fmt(a.last_successful_sync))}</div>
-      <div class="meta" data-control-error role="status"></div>`;
+    return `<label class="booking-switch"><input type="checkbox" role="switch" data-rdms-master ${master?.state === "on" ? "checked" : ""} ${master ? "" : "disabled"}> RDMS Automatic Bookings</label><span class="meta" data-control-error role="status"></span>`;
   }
 
   _bookingPanel() {
@@ -302,7 +288,7 @@ class ShiftPlusRosterCard extends HTMLElementBase {
       return `<tr><td>${escapeHtml(dateFmt.format(date))}</td><td><span class="duty-tag duty-${code}">${escapeHtml(names[code] ?? r.code ?? "Duty")}</span>${r.overtime ? '<small class="ot"> OT</small>' : ""}</td><td>${time(r.on,r.date)}</td><td>${time(r.off,r.date)}</td></tr>`;
     }).join("");
     const sync = a.last_successful_sync ? new Intl.DateTimeFormat("en-IE", {timeZone:"Europe/Dublin",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(a.last_successful_sync)) : "Unavailable";
-    return `<div class="meta">${a.execution_mode === "simulation" ? "Software simulation" : "Execution disabled"} · Last sync ${escapeHtml(sync)}</div>
+    return `<div class="meta">${a.execution_mode === "live" ? "Live" : a.execution_mode === "simulation" ? "Software simulation" : "Execution disabled"} · Last sync ${escapeHtml(sync)}</div>
       ${(a.warnings ?? []).length ? `<div class="meta" role="status">${escapeHtml(a.warnings.join(" · "))}</div>` : ""}
       <div class="table-scroll"><table><thead><tr><th>Date</th><th>Duty</th><th>Book on</th><th>Book off</th></tr></thead><tbody>${rows || '<tr><td colspan="4">No upcoming bookings</td></tr>'}</tbody></table></div>`;
   }
@@ -387,6 +373,9 @@ class ShiftPlusRosterCard extends HTMLElementBase {
         .booking-panel{padding:18px;border-left:1px solid var(--divider-color);min-width:0;color:var(--primary-text-color)}
 
         .booking-panel h2{font-size:1.15rem;margin:0 0 6px}
+        .booking-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+        .booking-switch{display:inline-flex;align-items:center;gap:6px;font-size:.85rem;cursor:pointer}
+        .booking-switch input{accent-color:var(--primary-color);width:18px;height:18px}
         .control-section{border-bottom:1px solid var(--divider-color);padding-bottom:12px;margin-bottom:12px}
         .control-content label{display:inline-flex;align-items:center;gap:6px;margin:4px 10px 8px 0}
         .control-content select{color:var(--primary-text-color);background:var(--card-background-color);padding:5px;border:1px solid var(--divider-color);border-radius:5px}
@@ -446,7 +435,7 @@ class ShiftPlusRosterCard extends HTMLElementBase {
       : '<div class="empty">Shift + calendar data is unavailable. Pair and sync the Android app, then try again.</div>'}
       ${monthLoadError ? `<div class="month-error" role="alert">${escapeHtml(monthLoadError)}</div>` : ""}
       <div class="subtitle" style="margin-top:12px">Sync: ${escapeHtml(status?.attributes?.sync_status ?? "unavailable")}</div>
-      </div><aside class="booking-panel"><section class="control-section"><h2>RDMS Booking Control</h2><div class="control-content">${this._controlPanel()}</div></section><h2>Upcoming RDMS Bookings</h2><div class="booking-content">${this._bookingPanel()}</div>
+      </div><aside class="booking-panel"><div class="booking-heading"><h2>Upcoming RDMS Bookings</h2>${this._bookingControl()}</div><div class="booking-content">${this._bookingPanel()}</div>
       <section class="history-section"><h2>Actual RDMS Booking History</h2><div class="history-content">${this._historyPanel()}</div></section></aside></div></ha-card>`;
     // Keep scrolling containers mounted when entity updates arrive.
     const wrap = this.querySelector?.(".wrap");
@@ -454,7 +443,7 @@ class ShiftPlusRosterCard extends HTMLElementBase {
       const template = document.createElement("template");
       template.innerHTML = markup;
       const next = template.content;
-      for (const selector of [".wrap", ".control-content", ".booking-content", ".history-content"]) {
+      for (const selector of [".wrap", ".booking-heading", ".booking-content", ".history-content"]) {
         const old = this.querySelector(selector), fresh = next.querySelector(selector);
         if (!old || !fresh || old.innerHTML === fresh.innerHTML) continue;
         const scroll = old.querySelector(".table-scroll");
@@ -468,12 +457,6 @@ class ShiftPlusRosterCard extends HTMLElementBase {
     const controlError = (err) => {
       const el = this.querySelector("[data-control-error]");
       if (el) el.textContent = err?.message ?? "Could not change RDMS mode";
-    };
-    const modeControl = this.querySelector("[data-rdms-mode]");
-    if (modeControl) modeControl.onchange = () => {
-      const entity = this._controlEntity("select", "rdms booking mode");
-      if (entity) void this._hass.callService("select", "select_option",
-        {entity_id:entity.entity_id, option:modeControl.value}).catch(controlError);
     };
     const masterControl = this.querySelector("[data-rdms-master]");
     if (masterControl) masterControl.onchange = () => {

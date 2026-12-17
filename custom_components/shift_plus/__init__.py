@@ -81,6 +81,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 def _migrate_pairing_status_entity(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Migrate beta pairing-status IDs instead of leaving orphan entities."""
     registry = er.async_get(hass)
+    legacy_mode = registry.async_get_entity_id(
+        "select", DOMAIN, f"{entry.entry_id}_rdms_booking_mode"
+    )
+    if legacy_mode:
+        registry.async_remove(legacy_mode)
     current_unique_id = f"{entry.entry_id}_android_pairing_status"
     current_entity_id = registry.async_get_entity_id(
         "sensor", DOMAIN, current_unique_id

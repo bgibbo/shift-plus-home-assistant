@@ -6,7 +6,7 @@ RDMS is optional. The standard Shift + dashboard remains available. To use RDMS,
 
 Open Settings → Devices & services → Shift + → Configure. Select two **different** compatible switch entities and set the pulse duration (default two seconds). Configure an optional notification service for an existing CSV audit destination. Do not select unrelated switches. New installations start Disabled with no switches configured. Upgrades retain existing integration data and history. The old simulation option migrates to Simulation; it never grants physical permission.
 
-The dashboard's RDMS Booking Control uses the integration's master switch and mode selector. Disabled still calculates and displays the schedule. Simulation runs timers and records simulated outcomes without switch calls. Live requires explicit authorization in the integration options, a verified-through date, a recent conflict-free sync and configured switches. Recheck the receiving connection and all roster amendments before authorizing. The mode cannot be enabled through configuration defaults. Switching modes does not issue a pulse.
+The roster card has one RDMS Automatic Bookings switch. OFF cancels execution while retaining the calculated schedule. ON uses the existing physical scheduler when either production readiness is verified or a separately authorized disconnected test is within its fixed expiry. Test authorization expires automatically and turns the switch OFF. Production authorization in integration options requires reconnection and roster verification. Switching ON does not itself issue a pulse.
 
 ## Verify and test
 

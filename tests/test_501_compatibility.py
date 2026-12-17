@@ -393,7 +393,7 @@ async def test_entity_and_service_contract_preserved(runtime):
 
     assert ShiftPlusConfigFlow.VERSION == 1
     assert PLATFORMS[:5] == ["sensor", "binary_sensor", "calendar", "button", "image"]
-    assert {"select", "switch"} <= set(PLATFORMS)
+    assert "switch" in PLATFORMS and "select" not in PLATFORMS
     runtime.coordinator.entry = SimpleNamespace(entry_id="entry-existing")
     runtime.coordinator.config_entry = None
     sensors = [

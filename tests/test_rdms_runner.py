@@ -199,7 +199,7 @@ async def test_live_callback_requires_verified_current_schedule(monkeypatch):
         "duty_date": now.date().isoformat(),
         "scheduled_at": (now - timedelta(seconds=1)).isoformat(),
     }
-    monkeypatch.setattr(mod, "live_ready", lambda *args: False)
+    monkeypatch.setattr(mod, "execution_ready", lambda *args: False)
     await runner._callback("a")(now)
     hass.services.async_call.assert_not_awaited()
 
@@ -272,3 +272,26 @@ async def test_watch_does_not_arm_existing_overtime(monkeypatch):
     hass.services.async_call.assert_not_awaited()
     await runner.async_disable()
     assert runner.watch_baseline is None
+
+
+def test_disconnected_authorization_expires_without_production_attestation():
+    from custom_components.shift_plus.rdms_config import execution_ready
+    from custom_components.shift_plus.rdms_config import test_ready as ready
+
+    now = datetime.now(UTC)
+    store = SimpleNamespace(
+        last_successful_sync=now.isoformat(),
+        sync=SimpleNamespace(conflicts={}),
+        records=lambda _: [{}],
+    )
+    coord = SimpleNamespace(store=store, time_zone=UTC, config={})
+    opts = {
+        "rdms_on_switch": "switch.test_on",
+        "rdms_off_switch": "switch.test_off",
+        "rdms_disconnected_test_authorized": True,
+        "rdms_test_until": (now + timedelta(minutes=5)).isoformat(),
+    }
+    assert not live_ready(opts, coord, now)
+    assert ready(opts, coord, now)
+    assert execution_ready(opts, coord, now)
+    assert not execution_ready(opts, coord, now + timedelta(minutes=6))

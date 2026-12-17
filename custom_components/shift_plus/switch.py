@@ -21,12 +21,10 @@ class RdmsMasterSwitch(ShiftPlusEntity, SwitchEntity):
 
     @property
     def is_on(self):
-        return self.entry.runtime_data.rdms_runner.effective_mode != "Disabled"
+        return self.entry.runtime_data.rdms_runner.effective_mode == "Live"
 
     async def async_turn_on(self, **kwargs):
-        mode = self.entry.options.get("rdms_resume_mode", "Simulation")
-        if mode not in ("Simulation", "Live"):
-            mode = "Simulation"
+        mode = "Live"
         try:
             await async_change_mode(self.hass, self.entry, mode)
         except ValueError as err:

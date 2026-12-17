@@ -53,6 +53,8 @@ class ShiftPlusOptionsFlow(config_entries.OptionsFlow):
             ):
                 opts["rdms_mode"] = "Disabled"
             if opts.get("rdms_live_authorized"):
+                opts.pop("rdms_disconnected_test_authorized", None)
+                opts.pop("rdms_test_until", None)
                 if not relay_settings(opts) or not opts.get("rdms_verified_until"):
                     errors["base"] = "invalid_rdms_configuration"
                 else:

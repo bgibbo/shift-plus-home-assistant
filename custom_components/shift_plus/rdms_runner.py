@@ -11,7 +11,13 @@ from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .rdms_config import booking_is_current, live_ready, mode_for, relay_settings
+from .rdms_config import (
+    booking_is_current,
+    execution_ready,
+    mode_for,
+    relay_settings,
+    test_ready,
+)
 from .roster.booking_ledger import BookingLedger
 
 
@@ -102,6 +108,8 @@ class RdmsRunner:
         self.timers = {}
         self.lock = asyncio.Lock()
         self.stopped = False
+        self.expiry_cancel = None
+        self.entry_id = entry_id
 
     async def async_start(self, coordinator):
         self.ledger = BookingLedger(await self.store.async_load())
@@ -114,6 +122,29 @@ class RdmsRunner:
         await self.store.async_save(self.ledger.snapshot())
         await self.async_reconcile()
         self.remove_listener = coordinator.async_add_listener(self._updated)
+        if (
+            self.mode == "Live"
+            and self.options.get("rdms_disconnected_test_authorized")
+            and self._enabled()
+        ):
+            until = datetime.fromisoformat(self.options["rdms_test_until"])
+            self.expiry_cancel = async_track_point_in_utc_time(
+                self.hass, self._async_test_expired, until
+            )
+        elif self.mode == "Live" and not self._enabled():
+            await self._async_test_expired(None)
+
+    async def _async_test_expired(self, _now):
+        """Stop execution and persist OFF when authorization is no longer valid."""
+        await self.async_disable()
+        entry = self.hass.config_entries.async_get_entry(self.entry_id)
+        if entry:
+            options = dict(entry.options)
+            options["rdms_mode"] = "Disabled"
+            options.pop("rdms_disconnected_test_authorized", None)
+            options.pop("rdms_test_until", None)
+            self.hass.config_entries.async_update_entry(entry, options=options)
+        self.coordinator.async_update_listeners()
 
     def _updated(self):
         if not self.stopped:
@@ -128,7 +159,7 @@ class RdmsRunner:
 
     @property
     def effective_mode(self):
-        if self.mode == "Live" and not live_ready(self.options, self.coordinator):
+        if self.mode == "Live" and not execution_ready(self.options, self.coordinator):
             return "Disabled"
         return self.mode
 
@@ -136,7 +167,7 @@ class RdmsRunner:
         return (
             self.mode == "Commissioning"
             or self.mode == "Simulation"
-            or (self.mode == "Live" and live_ready(self.options, self.coordinator))
+            or (self.mode == "Live" and execution_ready(self.options, self.coordinator))
         )
 
     async def async_reconcile(self):
@@ -186,6 +217,9 @@ class RdmsRunner:
     async def async_disable(self):
         """Stop timers immediately; leave the calculated schedule intact."""
         async with self.lock:
+            if self.expiry_cancel:
+                self.expiry_cancel()
+                self.expiry_cancel = None
             self.mode = "Disabled"
             self.simulate = False
             self.watch_baseline = None
@@ -224,7 +258,7 @@ class RdmsRunner:
                     settings = relay_settings(self.options)
                     if not settings or (
                         self.mode != "Commissioning"
-                        and not live_ready(self.options, self.coordinator)
+                        and not execution_ready(self.options, self.coordinator)
                     ):
                         outcome = "failed"
                     else:
@@ -241,6 +275,8 @@ class RdmsRunner:
                 self.ledger.history[key].update(observations)
                 if self.mode == "Commissioning":
                     self.ledger.history[key]["commissioning"] = True
+                if self.mode == "Live" and test_ready(self.options, self.coordinator):
+                    self.ledger.history[key]["authorized_test"] = True
                 self.ledger.finish(key, outcome, dt_util.utcnow())
                 await self.store.async_save(self.ledger.snapshot())
                 notify = self.options.get("rdms_audit_notify")
@@ -411,6 +447,9 @@ class RdmsRunner:
 
     def stop(self):
         self.stopped = True
+        if self.expiry_cancel:
+            self.expiry_cancel()
+            self.expiry_cancel = None
         self.watch_baseline = None
         self._cancel_timers()
         if hasattr(self, "remove_listener"):
