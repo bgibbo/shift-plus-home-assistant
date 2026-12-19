@@ -6,7 +6,7 @@ import asyncio
 import csv
 import io
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.storage import Store
@@ -17,7 +17,6 @@ from .rdms_config import (
     execution_ready,
     mode_for,
     relay_settings,
-    test_ready,
 )
 from .roster.booking_ledger import BookingLedger
 
@@ -69,6 +68,7 @@ def audit_message(event, outcome, commissioning=False):
         [
             event.get("relay_on_at")
             or event.get("completed_at")
+            or event.get("recorded_at")
             or dt_util.utcnow().isoformat(),
             "RDMS_AUDIT_LOG_" + event["kind"].upper(),
             "DutyDate " + event["duty_date"],
@@ -79,6 +79,7 @@ def audit_message(event, outcome, commissioning=False):
             + "Outcome "
             + outcome
             + "; RDMS acceptance unconfirmed"
+            + ("; Reason " + event["reason"] if event.get("reason") else "")
             + (
                 "; Relay off " + event["relay_off_at"]
                 if event.get("relay_off_at")
@@ -111,7 +112,7 @@ class RdmsRunner:
         self.timers = {}
         self.lock = asyncio.Lock()
         self.stopped = False
-        self.expiry_cancel = None
+        self.rollover_cancel = None
         self.entry_id = entry_id
         self.watchdog = None
 
@@ -130,21 +131,8 @@ class RdmsRunner:
 
         self.watchdog = RdmsWatchdog(self.hass, self.entry_id, self)
         await self.watchdog.async_start()
+        self._schedule_rollover()
 
-        if self.mode == "Live" and self.options.get(
-            "rdms_disconnected_test_authorized"
-        ):
-            try:
-                until = datetime.fromisoformat(self.options["rdms_test_until"])
-                if until.tzinfo is None or until <= dt_util.utcnow():
-                    await self._async_test_expired(None)
-                    return
-            except (KeyError, ValueError, TypeError):
-                await self._async_test_expired(None)
-                return
-            self.expiry_cancel = async_track_point_in_utc_time(
-                self.hass, self._async_test_expired, until
-            )
         # Temporary sync/readiness failures must not erase the user's authorization.
         # Dispatch still checks readiness on every attempt.
         if self.mode == "Live" and not self._enabled():
@@ -152,13 +140,24 @@ class RdmsRunner:
                 "RDMS armed but execution is blocked: %s", self.block_reason()
             )
 
-    async def _async_test_expired(self, _now):
-        """Keep the user's setting while expired test authorization blocks execution."""
-        async with self.lock:
-            self._cancel_timers()
-        self.coordinator.async_update_listeners()
-        if self.watchdog:
-            await self.watchdog.async_scan()
+    def _schedule_rollover(self):
+        """Refresh the rolling horizon at local midnight, independently of sync."""
+        if self.stopped:
+            return
+        if self.rollover_cancel:
+            self.rollover_cancel()
+        zone = self.coordinator.time_zone
+        tomorrow = dt_util.utcnow().astimezone(zone).date() + timedelta(days=1)
+        midnight = datetime.combine(tomorrow, time.min, tzinfo=zone)
+        self.rollover_cancel = async_track_point_in_utc_time(
+            self.hass, self._async_rollover, midnight
+        )
+
+    async def _async_rollover(self, _now):
+        try:
+            await self.async_reconcile()
+        finally:
+            self._schedule_rollover()
 
     def _updated(self):
         if not self.stopped:
@@ -183,11 +182,7 @@ class RdmsRunner:
         if self.mode == "Disabled":
             return "Automatic bookings are disabled"
         if self.mode == "Live" and not execution_ready(self.options, self.coordinator):
-            from .rdms_config import sync_fresh
-
-            if not sync_fresh(self.coordinator.store, dt_util.utcnow()):
-                return "Roster sync is stale, incomplete or has conflicts"
-            return "Live authorization or roster verification is invalid"
+            return "Relay configuration or stored roster is invalid"
         return None
 
     def _enabled(self):
@@ -197,23 +192,38 @@ class RdmsRunner:
             or (self.mode == "Live" and execution_ready(self.options, self.coordinator))
         )
 
+    async def _async_audit(self, record, outcome):
+        """Append outcomes to the configured existing CSV audit destination."""
+        notify = self.options.get("rdms_audit_notify")
+        if not notify or self.mode not in ("Live", "Commissioning"):
+            return
+        try:
+            await self.hass.services.async_call(
+                "notify",
+                "send_message",
+                {
+                    "entity_id": notify,
+                    "message": audit_message(
+                        record, outcome, self.mode == "Commissioning"
+                    ),
+                },
+                blocking=True,
+            )
+        except Exception:
+            record["external_audit"] = "uncertain"
+            _LOGGER.exception("RDMS external audit write failed")
+            await self.store.async_save(self.ledger.snapshot())
+
     async def async_reconcile(self):
         async with self.lock:
             if self.stopped:
                 return
             now = dt_util.utcnow()
-            events = list(self.coordinator.data["upcoming_rdms_bookings"])
-            if self.timers:
-                _, recent, _ = self.coordinator.booking_schedule_for_display(
-                    now - timedelta(seconds=15)
-                )
-                events.extend(recent)
+            previous = self.ledger.snapshot()
+            events = self.coordinator.booking_schedule_for_execution(now)
             if self.mode == "Commissioning":
                 events = [e for e in events if e["id"] in self.test_ids]
             by_id = {e["id"]: e for e in events}
-            if self.mode == "Commissioning" and not self.test_ids.issubset(by_id):
-                self.mode = "Disabled"
-                self.test_ids.clear()
             live_due = set()
             for key, (event, cancel) in list(self.timers.items()):
                 current = by_id.get(key)
@@ -221,88 +231,52 @@ class RdmsRunner:
                     self.mode == "Disabled"
                     or not current
                     or current["scheduled_at"] != event["scheduled_at"]
-                    or now - datetime.fromisoformat(event["scheduled_at"])
-                    > timedelta(seconds=5)
+                    or (
+                        datetime.fromisoformat(event["scheduled_at"]) <= now
+                        and not self.ledger.in_window(current, now)
+                    )
                 ):
                     cancel()
                     del self.timers[key]
-                elif datetime.fromisoformat(event["scheduled_at"]) <= now:
+                elif datetime.fromisoformat(current["scheduled_at"]) <= now:
                     live_due.add(key)
             old_history = set(self.ledger.history)
-            self.ledger.reconcile(by_id.values(), now, live_due=live_due)
+            enabled = self._enabled()
+            self.ledger.reconcile(events, now, live_due=live_due, recover_due=enabled)
             for key in set(self.ledger.history) - old_history:
                 record = self.ledger.history[key]
-                if record.get("status") == "missed" and self.mode == "Disabled":
-                    record["reason"] = (
-                        "Automatic bookings were disabled at the scheduled time"
-                    )
                 _LOGGER.warning(
-                    "RDMS missed %s %s: %s",
+                    "RDMS %s %s: %s",
                     record["kind"],
                     record["scheduled_at"],
-                    record.get("reason", "Timer not dispatched"),
+                    record.get("reason", record["status"]),
                 )
-            # Recover visibility for a current duty whose on time passed without
-            # a recorded attempt. Never dispatch or replay the historical event.
-            for row in self.coordinator.data.get("rdms_booking_days", []):
-                for event in row.get("events", []):
-                    if (
-                        event["kind"] == "on"
-                        and datetime.fromisoformat(event["scheduled_at"]) <= now
-                        and event["id"] not in self.ledger.history
-                        and event["id"] not in self.ledger.tasks
-                        and event["id"] not in self.timers
-                        and not self.ledger.matching_on(event)
-                        and any(
-                            e["kind"] == "off"
-                            and self.ledger.duty_pair(e) == self.ledger.duty_pair(event)
-                            and datetime.fromisoformat(e["scheduled_at"]) > now
-                            for e in row.get("events", [])
-                        )
-                    ):
-                        self.ledger.history[event["id"]] = {
-                            **event,
-                            "status": "missed",
-                            "reason": "No book-on recorded before deadline; no replay",
-                            "recorded_at": now.isoformat(),
-                        }
-                        _LOGGER.warning(
-                            "RDMS book-on missing at %s; no replay",
-                            event["scheduled_at"],
-                        )
-            # An off event cannot be sent without a confirmed matching on.
-            for key, event in list(self.ledger.tasks.items()):
-                if event["kind"] == "off" and not self.ledger.matching_on(event):
-                    future_on = any(
-                        e["kind"] == "on"
-                        and self.ledger.duty_pair(e) == self.ledger.duty_pair(event)
-                        for e in self.ledger.tasks.values()
-                    )
-                    if not future_on:
-                        self.ledger.record_skip(
-                            key, "skipped", "No confirmed matching book-on", now
-                        )
-            if self.mode == "Disabled":
+            if not enabled:
                 self._cancel_timers()
-                await self.store.async_save(self.ledger.snapshot())
+                if previous != self.ledger.state:
+                    await self.store.async_save(self.ledger.snapshot())
                 return
             for key, event in self.ledger.tasks.items():
                 when = datetime.fromisoformat(event["scheduled_at"])
-                if key not in self.timers and when > dt_util.utcnow():
+                if key not in self.timers:
+                    # An overdue task is dispatched only inside its own window.
+                    trigger = max(when, now)
                     cancel = async_track_point_in_utc_time(
-                        self.hass, self._callback(key), when
+                        self.hass, self._callback(key), trigger
                     )
                     self.timers[key] = (event, cancel)
                     event["registered_at"] = dt_util.utcnow().isoformat()
                     _LOGGER.debug("RDMS timer registered: %s %s", event["kind"], when)
-            await self.store.async_save(self.ledger.snapshot())
+            if previous != self.ledger.state:
+                await self.store.async_save(self.ledger.snapshot())
+            for key in set(self.ledger.history) - set(previous["history"]):
+                record = self.ledger.history[key]
+                if record.get("status") == "missed":
+                    await self._async_audit(record, "missed")
 
     async def async_disable(self):
         """Stop timers immediately; leave the calculated schedule intact."""
         async with self.lock:
-            if self.expiry_cancel:
-                self.expiry_cancel()
-                self.expiry_cancel = None
             self.mode = "Disabled"
             self.simulate = False
             self.watch_baseline = None
@@ -330,33 +304,34 @@ class RdmsRunner:
                     reason = (
                         "Automatic bookings are disabled or authorization is not ready"
                     )
-                elif not self.coordinator.last_update_success:
-                    reason = "Home Assistant roster refresh failed"
                 elif not booking_is_current(self.coordinator, pending, now):
                     status, reason = (
                         "skipped",
                         "Booking changed or is no longer current",
                     )
-                elif pending["kind"] == "off" and not self.ledger.matching_on(pending):
-                    status, reason = "skipped", "No confirmed matching book-on"
-                elif now - when > timedelta(seconds=5):
-                    status, reason = (
-                        "missed",
-                        "Timer arrived after the execution window",
-                    )
+                elif not self.ledger.in_window(pending, now):
+                    status, reason = "missed", "Booking window expired before dispatch"
                 if reason:
                     self.ledger.record_skip(key, status, reason, now)
                     _LOGGER.warning("RDMS %s %s: %s", pending["kind"], when, reason)
                     await self.store.async_save(self.ledger.snapshot())
+                    await self._async_audit(self.ledger.history[key], status)
                     self.coordinator.async_update_listeners()
+                    if self.watchdog:
+                        self.hass.async_create_task(self.watchdog.async_scan())
                     return
-                event = self.ledger.claim(key, now, tolerance=timedelta(seconds=5))
+                event = self.ledger.claim(key, now)
                 if event is None:
                     await self.store.async_save(self.ledger.snapshot())
                     return
                 await self.store.async_save(self.ledger.snapshot())
                 observations = {}
-                if self.mode == "Simulation":
+                if not self.ledger.in_window(event, dt_util.utcnow()):
+                    outcome = "failed"
+                    observations["reason"] = (
+                        "Booking window expired before relay dispatch"
+                    )
+                elif self.mode == "Simulation":
                     outcome = "simulated"
                 else:
                     settings = relay_settings(self.options)
@@ -385,33 +360,15 @@ class RdmsRunner:
                 self.ledger.history[key].update(observations)
                 if self.mode == "Commissioning":
                     self.ledger.history[key]["commissioning"] = True
-                if self.mode == "Live" and test_ready(self.options, self.coordinator):
-                    self.ledger.history[key]["authorized_test"] = True
                 if outcome == "uncertain" and "reason" not in observations:
                     self.ledger.history[key]["reason"] = (
                         "Relay state transition could not be confirmed"
                     )
                 self.ledger.finish(key, outcome, dt_util.utcnow())
                 await self.store.async_save(self.ledger.snapshot())
-                notify = self.options.get("rdms_audit_notify")
-                if notify and self.mode in ("Live", "Commissioning"):
-                    try:
-                        await self.hass.services.async_call(
-                            "notify",
-                            "send_message",
-                            {
-                                "entity_id": notify,
-                                "message": audit_message(
-                                    self.ledger.history[key],
-                                    outcome,
-                                    self.mode == "Commissioning",
-                                ),
-                            },
-                            blocking=True,
-                        )
-                    except Exception:
-                        self.ledger.history[key]["external_audit"] = "uncertain"
-                        await self.store.async_save(self.ledger.snapshot())
+                if self.watchdog:
+                    self.hass.async_create_task(self.watchdog.async_scan())
+                await self._async_audit(self.ledger.history[key], outcome)
                 if self.mode == "Commissioning":
                     self.test_ids.discard(key)
                     if not self.test_ids or outcome != "relay_activated":
@@ -424,14 +381,12 @@ class RdmsRunner:
 
     async def async_watch_rest_test(self, disconnected):
         """Wait for one newly synchronized rest-overtime entry, until local midnight."""
-        from .rdms_config import sync_fresh
-
         now = dt_util.utcnow()
         if (
             disconnected is not True
             or self.mode != "Disabled"
             or not relay_settings(self.options)
-            or not sync_fresh(self.coordinator.store, now)
+            or not self.coordinator.store.records("active_configuration")
         ):
             raise ValueError(
                 "Disable bookings, configure switches, sync and confirm disconnection"
@@ -506,11 +461,8 @@ class RdmsRunner:
                 "Disable bookings, configure switches and confirm disconnection"
             )
         now = dt_util.utcnow()
-        store = self.coordinator.store
-        from .rdms_config import sync_fresh
-
-        if not sync_fresh(store, now) or not self.coordinator.last_update_success:
-            raise ValueError("A recent, conflict-free synchronization is required")
+        if not self.coordinator.store.records("active_configuration"):
+            raise ValueError("A stored roster is required")
         day = now.astimezone(self.coordinator.time_zone).date().isoformat()
         rows = self.coordinator.data["rdms_booking_days"]
         row = next((r for r in rows if r.get("date") == day), None)
@@ -563,9 +515,9 @@ class RdmsRunner:
         self.stopped = True
         if self.watchdog:
             self.watchdog.stop()
-        if self.expiry_cancel:
-            self.expiry_cancel()
-            self.expiry_cancel = None
+        if self.rollover_cancel:
+            self.rollover_cancel()
+            self.rollover_cancel = None
         self.watch_baseline = None
         self._cancel_timers()
         if hasattr(self, "remove_listener"):

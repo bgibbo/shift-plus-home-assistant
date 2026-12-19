@@ -60,7 +60,12 @@ async def test_app_snapshots_persist_and_replace_tasks_in_ha(tmp_path, monkeypat
             await runner.async_reconcile()
         current = set(runner.ledger.tasks)
         expected = {e["id"]: e for r in snapshot["days"] for e in r["events"]}
-        assert all(e == expected[key] for key, e in runner.ledger.tasks.items())
+        assert all(
+            all(e[field] == value for field, value in expected[key].items())
+            for key, e in runner.ledger.tasks.items()
+            if key in expected
+        )
+        assert set(expected).issubset(runner.ledger.tasks)
         if suffix == ".edited":
             assert previous - current
         if suffix == ".cancelled":
@@ -99,13 +104,15 @@ async def test_real_ha_timer_simulation_never_calls_outputs(tmp_path, monkeypatc
         "kind": "on",
         "duty_date": when.date().isoformat(),
         "scheduled_at": when.isoformat(),
+        "execute_until": (when + timedelta(minutes=1)).isoformat(),
     }
     coordinator = SimpleNamespace(
         data={"upcoming_rdms_bookings": [event]},
         async_add_listener=lambda cb: lambda: None,
+        time_zone=UTC,
     )
     coordinator.last_update_success = True
-    coordinator.booking_schedule_for_display = lambda at: ([], [event], [])
+    coordinator.booking_schedule_for_execution = lambda at: [event]
     coordinator.async_update_listeners = lambda: None
     runner = RdmsRunner(hass, "timer", simulate=True)
     await runner.async_start(coordinator)

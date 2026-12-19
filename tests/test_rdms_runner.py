@@ -11,7 +11,6 @@ from custom_components.shift_plus.rdms_config import (
     live_ready,
     mode_for,
     relay_settings,
-    roster_digest,
 )
 
 
@@ -35,7 +34,9 @@ async def test_disabled_persists_without_timer(monkeypatch):
         "kind": "on",
         "scheduled_at": (now + timedelta(hours=1)).isoformat(),
     }
-    runner.coordinator = SimpleNamespace(data={"upcoming_rdms_bookings": [event]})
+    runner.coordinator = SimpleNamespace(
+        booking_schedule_for_execution=lambda _: [event]
+    )
     await runner.async_reconcile()
     assert "a" in runner.ledger.tasks and not runner.timers
     hass.services.async_call.assert_not_awaited()
@@ -50,6 +51,7 @@ async def test_simulation_claims_once_without_outputs(monkeypatch):
         "duty_date": now.date().isoformat(),
         "kind": "on",
         "scheduled_at": (now - timedelta(seconds=1)).isoformat(),
+        "execute_until": (now + timedelta(minutes=1)).isoformat(),
     }
     runner.coordinator = SimpleNamespace(last_update_success=True)
     monkeypatch.setattr(mod, "booking_is_current", lambda *args: True)
@@ -77,29 +79,27 @@ async def test_pulse_releases_even_on_failure(monkeypatch):
     ]
 
 
-def test_live_requires_explicit_verified_configuration():
+def test_live_uses_stored_roster_without_sync_or_authorization_expiry():
+    from custom_components.shift_plus.roster.engine import RosterEngine
+
     now = datetime.now(UTC)
     store = SimpleNamespace(
-        last_successful_sync=now.isoformat(),
-        sync=SimpleNamespace(conflicts={}),
+        last_successful_sync=(now - timedelta(days=180)).isoformat(),
+        sync=SimpleNamespace(conflicts={"pending": True}),
         records=lambda _: [{}],
     )
     coord = SimpleNamespace(
-        store=store, time_zone=UTC, config={"roster_id": "test", "unit_id": "test"}
+        store=store,
+        time_zone=UTC,
+        engine=RosterEngine(),
+        config={"roster_id": "non-core-2", "unit_id": "unit-b"},
     )
-    opts = {
-        "rdms_on_switch": "switch.test_on",
-        "rdms_off_switch": "switch.test_off",
-        "rdms_live_authorized": True,
-        "rdms_verified_until": now.date().isoformat(),
-    }
+    opts = {"rdms_on_switch": "switch.test_on", "rdms_off_switch": "switch.test_off"}
     assert mode_for({}) == "Disabled"
     assert mode_for({"rdms_simulation": True}) == "Simulation"
     assert not relay_settings({**opts, "rdms_off_switch": "switch.test_on"})
-    assert not live_ready(opts, coord, now)
-    opts["rdms_verified_digest"] = roster_digest(coord)
     assert live_ready(opts, coord, now)
-    coord.config["roster_id"] = "changed"
+    coord.config["unit_id"] = "missing"
     assert not live_ready(opts, coord, now)
 
 
@@ -136,21 +136,6 @@ async def test_mode_change_rejects_live_without_authorization(monkeypatch):
     with pytest.raises(ValueError):
         await async_change_mode(hass, entry, "Live")
     assert runner.mode == "Disabled"
-
-
-@pytest.mark.parametrize(
-    "age,expected", [(0, True), (47, True), (49, False), (-1, False)]
-)
-def test_sync_freshness(age, expected):
-    from custom_components.shift_plus.rdms_config import sync_fresh
-
-    now = datetime.now(UTC)
-    store = SimpleNamespace(
-        last_successful_sync=(now - timedelta(hours=age)).isoformat(),
-        sync=SimpleNamespace(conflicts={}),
-        records=lambda _: [{}],
-    )
-    assert sync_fresh(store, now) is expected
 
 
 def test_relay_configuration_is_portable():
@@ -200,6 +185,7 @@ async def test_live_callback_requires_verified_current_schedule(monkeypatch):
         "kind": "on",
         "duty_date": now.date().isoformat(),
         "scheduled_at": (now - timedelta(seconds=1)).isoformat(),
+        "execute_until": (now + timedelta(minutes=1)).isoformat(),
     }
     monkeypatch.setattr(mod, "execution_ready", lambda *args: False)
     await runner._callback("a")(now)
@@ -242,6 +228,7 @@ async def test_arm_only_real_future_rest_overtime(monkeypatch):
         },
         async_update_listeners=lambda: None,
     )
+    runner.coordinator.booking_schedule_for_execution = lambda _: events
     monkeypatch.setattr(
         mod, "async_track_point_in_utc_time", lambda *args: lambda: None
     )
@@ -276,27 +263,24 @@ async def test_watch_does_not_arm_existing_overtime(monkeypatch):
     assert runner.watch_baseline is None
 
 
-def test_disconnected_authorization_expires_without_production_attestation():
+def test_commissioning_expiry_does_not_gate_normal_production():
     from custom_components.shift_plus.rdms_config import execution_ready
-    from custom_components.shift_plus.rdms_config import test_ready as ready
+    from custom_components.shift_plus.roster.engine import RosterEngine
 
     now = datetime.now(UTC)
-    store = SimpleNamespace(
-        last_successful_sync=now.isoformat(),
-        sync=SimpleNamespace(conflicts={}),
-        records=lambda _: [{}],
+    coord = SimpleNamespace(
+        store=SimpleNamespace(records=lambda _: [{}]),
+        time_zone=UTC,
+        engine=RosterEngine(),
+        config={"roster_id": "non-core-2", "unit_id": "unit-b"},
     )
-    coord = SimpleNamespace(store=store, time_zone=UTC, config={})
     opts = {
         "rdms_on_switch": "switch.test_on",
         "rdms_off_switch": "switch.test_off",
         "rdms_disconnected_test_authorized": True,
-        "rdms_test_until": (now + timedelta(minutes=5)).isoformat(),
+        "rdms_test_until": (now - timedelta(minutes=5)).isoformat(),
     }
-    assert not live_ready(opts, coord, now)
-    assert ready(opts, coord, now)
     assert execution_ready(opts, coord, now)
-    assert not execution_ready(opts, coord, now + timedelta(minutes=6))
 
 
 def test_missed_edited_overtime_does_not_suppress_new_time():
@@ -326,24 +310,26 @@ def test_missed_edited_overtime_does_not_suppress_new_time():
 
 
 @pytest.mark.asyncio
-async def test_unmatched_off_is_recorded_without_relay(monkeypatch):
-    runner, hass, _ = setup_runner(monkeypatch, "Live")
+async def test_unmatched_off_executes_independently(monkeypatch):
+    runner, _, _ = setup_runner(monkeypatch, "Live")
     now = datetime.now(UTC)
-    runner.coordinator = SimpleNamespace(
-        last_update_success=True, async_update_listeners=lambda: None
-    )
+    runner.coordinator = SimpleNamespace(async_update_listeners=lambda: None)
     monkeypatch.setattr(runner, "_enabled", lambda: True)
     monkeypatch.setattr(mod, "booking_is_current", lambda *args: True)
+    monkeypatch.setattr(mod, "execution_ready", lambda *args: True)
+    runner.options = {"rdms_on_switch": "switch.on", "rdms_off_switch": "switch.off"}
+    pulse = AsyncMock(return_value="relay_activated")
+    monkeypatch.setattr(mod, "async_book_pulse", pulse)
     runner.ledger.tasks["off"] = {
         "id": "off",
         "kind": "off",
         "duty_date": now.date().isoformat(),
         "scheduled_at": (now - timedelta(seconds=1)).isoformat(),
+        "execute_until": (now + timedelta(minutes=1)).isoformat(),
     }
     await runner._callback("off")(now)
-    assert runner.ledger.history["off"]["status"] == "skipped"
-    assert runner.ledger.history["off"]["reason"] == "No confirmed matching book-on"
-    hass.services.async_call.assert_not_awaited()
+    assert runner.ledger.history["off"]["status"] == "relay_activated"
+    assert pulse.await_args.args[1] == "switch.off"
 
 
 @pytest.mark.asyncio
@@ -355,6 +341,7 @@ async def test_due_registered_on_is_not_marked_missed_during_refresh(monkeypatch
         "kind": "on",
         "duty_date": now.date().isoformat(),
         "scheduled_at": (now - timedelta(seconds=1)).isoformat(),
+        "execute_until": (now + timedelta(minutes=1)).isoformat(),
     }
     off = {
         "id": "off",
@@ -367,9 +354,10 @@ async def test_due_registered_on_is_not_marked_missed_during_refresh(monkeypatch
             "upcoming_rdms_bookings": [off],
             "rdms_booking_days": [{"events": [on, off]}],
         },
-        booking_schedule_for_display=lambda _: ([], [on, off], []),
+        booking_schedule_for_execution=lambda _: [on, off],
         last_update_success=True,
     )
+    on["execute_until"] = (now + timedelta(minutes=1)).isoformat()
     runner.ledger.tasks["on"] = on
     runner.timers["on"] = (on, lambda: None)
     monkeypatch.setattr(
@@ -412,7 +400,6 @@ async def test_real_overtime_identity_dispatches_once_and_pairs_off(monkeypatch)
     }
     monkeypatch.setattr(runner, "_enabled", lambda: True)
     monkeypatch.setattr(mod, "execution_ready", lambda *args: True)
-    monkeypatch.setattr(mod, "test_ready", lambda *args: False)
     monkeypatch.setattr(mod, "booking_is_current", lambda *args: True)
     pulse = AsyncMock(return_value="relay_activated")
     monkeypatch.setattr(mod, "async_book_pulse", pulse)

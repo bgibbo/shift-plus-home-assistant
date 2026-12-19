@@ -6,20 +6,42 @@ RDMS is optional. The standard Shift + dashboard remains available. To use RDMS,
 
 Open Settings → Devices & services → Shift + → Configure. Select two **different** compatible switch entities and set the pulse duration (default two seconds). Configure an optional notification service for an existing CSV audit destination. Do not select unrelated switches. New installations start Disabled with no switches configured. Upgrades retain existing integration data and history. The old simulation option migrates to Simulation; it never grants physical permission.
 
-The roster card has one RDMS Automatic Bookings switch. OFF cancels execution while retaining the calculated schedule. ON uses the existing physical scheduler when either production readiness is verified or a separately authorized disconnected test is within its fixed expiry. Test authorization expires automatically and turns the switch OFF. Production authorization in integration options requires reconnection and roster verification. The verification date is retained for audit; an unchanged verified roster does not expire at midnight. Fresh, conflict-free synchronization and the verified roster configuration remain required. Configure a mobile notification service for RDMS failure alerts in the integration options. Switching ON does not itself issue a pulse.
+The roster card has one RDMS Automatic Bookings switch. OFF cancels physical
+execution while retaining the schedule. ON persists until deliberately switched
+OFF. Production requires configured distinct relay switches and a valid locally
+stored roster. There is no sync-age, verification-date or roster-digest expiry.
+Configure a mobile notification service for failure alerts. Switching ON does
+not itself issue a pulse.
 
-## Verify and test
+## Verify and operate
 
-Check the upcoming 28 days against the app, including overtime, leave, midnight boundaries and date-specific amendments. The integration accepts an authenticated `rdms_schedule` snapshot when supplied and matching current synchronized records. Without it, Home Assistant calculates stable times from the synchronized roster settings and exceptions it knows about. Date-specific amendments that are absent from the sync cannot be identified or reconstructed. The dashboard warns about this limitation. Manually verify every affected date through the selected verification date; reverify after roster changes. If you cannot verify the schedule, keep Live disabled. Settings changes invalidate the saved roster fingerprint.
+The upcoming display covers 28 days. The execution scheduler maintains a rolling
+60-day horizon from the stored recurring roster, refreshed at local midnight and
+on data changes. App snapshots are used while they match stored records. Beyond
+the snapshot, or when it no longer matches, the local recurring roster, overtime
+and leave provide the calculation. Date-specific amendments absent from local
+data cannot be inferred. Synchronisation updates the stored data when available;
+an outage does not invalidate it.
 
-For a controlled test, physically disconnect the receiving device first. Disable automatic bookings and select the intended switches. Add a new rest-day overtime entry in Shift + and sync it. Check both upcoming times are in the future. To wait for a new entry, call `shift_plus.rdms_watch_rest_overtime_test` in Developer tools → Actions with `receiving_device_disconnected: true` before adding the entry. The watcher expires at local midnight and never arms an existing entry. Alternatively, after adding the entry, call `shift_plus.rdms_arm_rest_overtime_test` with the same confirmation. This arms only today's synchronized rest-overtime pair using the normal scheduler. It cancels on restart or changed events and returns to Disabled after the pair or an uncertain result. Verify switch release and audit results independently. Cancel by turning the master switch off or selecting Disabled again; a restart also cancels the watcher and any pending commissioning test. Never reconnect during a test. A relay observation does not confirm acceptance by the receiving RDMS device.
-
-After a successful test, verify both switches are off, reconnect the receiving device, verify the roster, and explicitly authorize Live in options. Select Live only when ready for unattended operation. Disable using the master switch at any time. A re-enable schedules future events only. Check the physical hardware has its own safe auto-off behavior, since Home Assistant cannot release a relay during a power or network failure.
+On restart, future timers are rebuilt. A delayed or restarted task can execute
+only within its calculated booking window. Expired tasks are recorded as missed.
+A durable claim prevents repeat pulses after an uncertain outcome. Book-on and
+book-off are independent. Hardware should provide its own safe auto-off because
+Home Assistant cannot release a relay during a host or network outage.
 
 ## Architecture and recovery
 
-Files live in `custom_components/shift_plus/`. `coordinator.py` selects the received schedule or calculated fallback. `roster/booking_schedule.py` and `roster/calculations.py` calculate stable booking windows. `roster/received_schedule.py` validates app snapshots. `rdms_runner.py` uses Home Assistant UTC point-in-time callbacks and sends switch pulses; `roster/booking_ledger.py` persists claims before dispatch and suppresses duplicate or overdue events. Timers are rebuilt on startup. An independent deadline watchdog in rdms_watchdog.py persists expected bookings and checks for missing, blocked, skipped, failed or uncertain execution. It sends a mobile notification after a 15-second deadline grace period and retries notification service failures. Home Assistant must be running for this watchdog to operate; an external uptime monitor is needed to alert during a host outage. Mobile service acceptance does not confirm handset delivery. A crash after a claim is recorded as uncertain and is never retried automatically. `rdms_config.py` validates live authorization. `rdms_observer.py` observes configured switch transitions. `frontend.py` and the roster card present history and controls.
+Files live in `custom_components/shift_plus/`. `coordinator.py` selects valid
+received schedules or expands the stored roster. `roster/booking_schedule.py`
+and `roster/calculations.py` calculate booking windows. `rdms_runner.py` uses
+Home Assistant point-in-time callbacks and sends switch pulses;
+`roster/booking_ledger.py` persists claims and prevents duplicates.
+`rdms_watchdog.py` independently checks deadlines and sends persistent and
+mobile failure notifications after a 15-second grace period. Mobile service
+acceptance does not confirm handset delivery. A crash after a claim is recorded
+as uncertain and is never retried automatically. `rdms_observer.py` observes
+switch transitions. `frontend.py` and the roster card present history and controls.
 
 Back up the full Home Assistant configuration, including `.storage` and any external CSV audit file. The integration stores synchronized data in `shift_plus.storage.<entry_id>`, production and simulation ledgers in `shift_plus_rdms.<entry_id>` and its `.simulation` suffix, and observations in `shift_plus_rdms_observed.<entry_id>`. These are Home Assistant storage keys, not files to edit while running. The history endpoint also reads the existing `/config/RDMS_Log.csv` when present. GitHub contains software and example dashboards only.
 
-On a replacement server, install the integration, restore the Home Assistant backup and audit file, restart with booking mode Disabled, configure the local switches again, install the dashboard, pair/sync the app and verify the roster. Recheck both outputs and perform a disconnected controlled test before authorizing Live. Do not restore an already-enabled mode without checking the receiving device and roster. Historical records and overdue tasks are never dispatched on startup.
+On a replacement server, install the integration, restore the Home Assistant backup and audit file, restart with booking mode Disabled, configure the local switches again, install the dashboard, pair/sync the app and verify the roster. Recheck both outputs and perform a disconnected controlled test before authorizing Live. Do not restore an already-enabled mode without checking the receiving device and roster. Expired tasks are never dispatched on startup. Tasks inside their booking window can recover once.

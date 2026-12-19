@@ -10,7 +10,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import CONF_ROSTER_ID, CONF_UNIT_ID, DOMAIN, NAME
-from .rdms_config import relay_settings, roster_digest
+from .rdms_config import relay_settings
 
 
 class ShiftPlusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -46,15 +46,8 @@ class ShiftPlusOptionsFlow(config_entries.OptionsFlow):
         errors = {}
         if user_input is not None:
             opts.update(user_input)
-            if opts.get("rdms_live_authorized"):
-                opts.pop("rdms_disconnected_test_authorized", None)
-                opts.pop("rdms_test_until", None)
-                if not relay_settings(opts) or not opts.get("rdms_verified_until"):
-                    errors["base"] = "invalid_rdms_configuration"
-                else:
-                    opts["rdms_verified_digest"] = roster_digest(runtime.coordinator)
-            else:
-                opts.pop("rdms_verified_digest", None)
+            if not relay_settings(opts):
+                errors["base"] = "invalid_rdms_configuration"
             if not errors:
                 return self.async_create_entry(title="", data=opts)
         switch = selector.EntitySelector(selector.EntitySelectorConfig(domain="switch"))
@@ -67,8 +60,6 @@ class ShiftPlusOptionsFlow(config_entries.OptionsFlow):
             vol.Required(
                 "rdms_pulse_seconds", default=opts.get("rdms_pulse_seconds", 2)
             ): vol.All(vol.Coerce(float), vol.Range(min=1, max=10)),
-            vol.Optional("rdms_verified_until"): selector.DateSelector(),
-            vol.Required("rdms_live_authorized", default=False): bool,
         }
         schema = self.add_suggested_values_to_schema(vol.Schema(schema), opts)
         return self.async_show_form(

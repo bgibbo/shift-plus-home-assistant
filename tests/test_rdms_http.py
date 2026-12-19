@@ -111,7 +111,12 @@ async def test_signed_http_sync_edit_cancel_and_restart(tmp_path, monkeypatch):
             else:
                 await runner.async_reconcile()
             expected = {e["id"]: e for r in snapshot["days"] for e in r["events"]}
-            assert all(e == expected[key] for key, e in runner.ledger.tasks.items())
+            assert all(
+                all(e[field] == value for field, value in expected[key].items())
+                for key, e in runner.ledger.tasks.items()
+                if key in expected
+            )
+            assert set(expected).issubset(runner.ledger.tasks)
             if index == 2:
                 assert not any(
                     e["duty_date"] == "2026-12-16" for e in runner.ledger.tasks.values()

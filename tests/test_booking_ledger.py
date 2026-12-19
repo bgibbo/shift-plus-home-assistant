@@ -38,17 +38,18 @@ def test_claim_once_across_restart_and_midnight():
     assert restored.claim("a", due) is None
 
 
-def test_no_overdue_or_startup_replay():
-    for delay, startup in [(3, False), (0, True)]:
-        ledger = BookingLedger()
-        ledger.reconcile([event()], NOW)
-        assert (
-            ledger.claim(
-                "a", NOW + timedelta(minutes=2, seconds=delay), startup=startup
-            )
-            is None
-        )
-        assert ledger.history["a"]["status"] == "missed"
+def test_bounded_recovery_after_restart_and_no_expired_replay():
+    due = NOW + timedelta(minutes=2)
+    item = {**event(), "execute_until": (due + timedelta(minutes=4)).isoformat()}
+    ledger = BookingLedger()
+    ledger.reconcile([item], NOW)
+    restored = BookingLedger(ledger.snapshot())
+    restored.reconcile([item], due + timedelta(minutes=1))
+    assert restored.claim("a", due + timedelta(minutes=1), startup=True)
+    expired = BookingLedger(ledger.snapshot())
+    expired.reconcile([item], due + timedelta(minutes=5))
+    assert not expired.tasks
+    assert expired.history["a"]["status"] == "missed"
 
 
 def test_early_callback_and_simulated_execution():

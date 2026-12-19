@@ -55,6 +55,12 @@ def booking_events(
                 "duty_date": duty.date.isoformat(),
                 "kind": kind,
                 "scheduled_at": when.isoformat(),
+                # Bound recovery to the same range used to select booking times.
+                "execute_until": (
+                    boundary - timedelta(microseconds=1)
+                    if kind == "on"
+                    else boundary + timedelta(minutes=15, microseconds=-1)
+                ).isoformat(),
             }
         )
     return result

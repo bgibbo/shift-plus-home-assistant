@@ -1,6 +1,6 @@
 DOMAIN = "shift_plus"
 NAME = "Shift +"
-VERSION = "5.3.5"
+VERSION = "5.3.6"
 STORAGE_VERSION = 1
 STORAGE_KEY = "shift_plus.storage"
 LEGACY_PUBLIC_STORAGE_KEY = "shift_plus"

@@ -18,20 +18,18 @@
     "step": {
       "init": {
         "title": "Shift + and RDMS settings",
-        "description": "Android sync: {status} \u00b7 Paired devices: {paired_devices}. Select compatible switches and pulse duration. Only authorize live operation after reconnecting the receiving device and verifying the roster through the selected date. Use the dashboard mode control to start or stop bookings.",
+        "description": "Android sync: {status} · Paired devices: {paired_devices}. Configure the relay switches and failure notifications. Use RDMS Automatic Bookings to enable or disable live execution.",
         "data": {
           "rdms_on_switch": "Book-on switch",
           "rdms_off_switch": "Book-off switch",
           "rdms_alert_notify": "RDMS failure mobile notification service",
           "rdms_audit_notify": "Optional audit notification service",
-          "rdms_pulse_seconds": "Pulse duration (seconds)",
-          "rdms_verified_until": "Roster verified through",
-          "rdms_live_authorized": "Receiving device reconnected and roster verified; authorize live mode"
+          "rdms_pulse_seconds": "Pulse duration (seconds)"
         }
       }
     },
     "error": {
-      "invalid_rdms_configuration": "Select two different switches and a roster verification date."
+      "invalid_rdms_configuration": "Select two different relay switches and a valid pulse duration."
     }
   }
 }

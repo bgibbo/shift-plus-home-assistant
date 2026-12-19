@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-import json
-from datetime import date, datetime, timedelta
-from hashlib import sha256
-
 from homeassistant.util import dt as dt_util
 
 MODES = ("Disabled", "Simulation", "Live")
@@ -18,19 +14,6 @@ def mode_for(options):
     if mode in MODES:
         return mode
     return "Simulation" if options.get("rdms_simulation") is True else "Disabled"
-
-
-def roster_digest(coordinator):
-    config = coordinator.config
-    data = [
-        config.get("roster_id"),
-        config.get("unit_id"),
-        config.get("roster_schedule_settings"),
-        config.get("include_tour_briefing"),
-    ]
-    return sha256(
-        json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
 
 
 def relay_settings(options):
@@ -50,71 +33,32 @@ def relay_settings(options):
     return {"on": on, "off": off}, seconds
 
 
-def sync_fresh(store, now):
-    try:
-        sync = datetime.fromisoformat(store.last_successful_sync)
-        return (
-            sync.tzinfo is not None
-            and -timedelta(minutes=5) <= now - sync <= timedelta(hours=48)
-            and not store.sync.conflicts
-            and bool(store.records("active_configuration"))
-        )
-    except (ValueError, TypeError):
-        return False
-
-
 def live_ready(options, coordinator, now=None):
-    """Keep production authorization valid for an unchanged roster.
-
-    The verification date is retained as an audit record. Fresh, conflict-free
-    synchronization and the verified configuration digest remain mandatory.
-    """
-    now = now or dt_util.utcnow()
-    if not options.get("rdms_live_authorized") or not relay_settings(options):
+    """Production needs configured relays and a stored, valid recurring roster."""
+    if not relay_settings(options) or not coordinator.store.records(
+        "active_configuration"
+    ):
         return False
     try:
-        date.fromisoformat(str(options["rdms_verified_until"]))
-        return sync_fresh(coordinator.store, now) and options.get(
-            "rdms_verified_digest"
-        ) == roster_digest(coordinator)
-    except (KeyError, ValueError, TypeError):
-        return False
-
-
-def test_ready(options, coordinator, now=None):
-    """Allow explicitly authorized disconnected testing until its fixed deadline."""
-    now = now or dt_util.utcnow()
-    try:
-        until = datetime.fromisoformat(str(options["rdms_test_until"]))
-        return (
-            options.get("rdms_disconnected_test_authorized") is True
-            and until.tzinfo is not None
-            and now < until
-            and bool(relay_settings(options))
-            and sync_fresh(coordinator.store, now)
+        config = coordinator.config
+        coordinator.engine.duty(
+            (now or dt_util.utcnow()).astimezone(coordinator.time_zone).date(),
+            config["roster_id"],
+            config["unit_id"],
         )
+        return True
     except (KeyError, ValueError, TypeError):
         return False
 
 
 def execution_ready(options, coordinator, now=None):
-    """Production verification remains required outside an authorized test."""
-    if options.get("rdms_disconnected_test_authorized") is True:
-        return test_ready(options, coordinator, now)
+    """Normal operation has no recurring authorization or sync deadline."""
     return live_ready(options, coordinator, now)
 
 
 def booking_is_current(coordinator, event, now):
-    """Recalculate against the latest sync and permitted fallback."""
-    _, events, warnings = coordinator.booking_schedule_for_display(
-        now - timedelta(seconds=15)
-    )
-    if warnings and not all(
-        w.startswith("Times calculated in Home Assistant for simulation.")
-        for w in warnings
-    ):
-        return False
+    """Revalidate against the stored schedule, including recoverable recent tasks."""
     return any(
         e["id"] == event["id"] and e["scheduled_at"] == event["scheduled_at"]
-        for e in events
+        for e in coordinator.booking_schedule_for_execution(now)
     )

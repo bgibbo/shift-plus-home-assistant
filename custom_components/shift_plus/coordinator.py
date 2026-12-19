@@ -227,114 +227,170 @@ class ShiftPlusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "unit_id": unit_id,
         }
 
-    def app_booking_schedule(self, now):
-        """Read only the authenticated app snapshot. Never calculate a fallback."""
-        warnings = []
-        try:
-            config = self.config
-            snapshots = self.store.records("rdms_schedule")
-            if len(snapshots) != 1:
-                raise ValueError("No current app booking schedule")
-            if self.store.sync.conflicts:
-                raise ValueError("Unresolved synchronisation conflicts")
-            if not source_matches(
-                snapshots[0],
-                overtime=self.store.records("overtime"),
-                leave=self.store.records("annual_leave"),
-                roster_settings=config.get("roster_schedule_settings"),
-            ):
-                raise ValueError(
-                    "Booking schedule is out of sync with roster or overtime"
-                )
-            rows, events = received_schedule(
-                snapshots[0],
-                roster_id=config[CONF_ROSTER_ID],
-                unit_id=config[CONF_UNIT_ID],
-                now=now,
-            )
-            return rows, events, warnings
-        except (ValueError, KeyError, TypeError) as error:
-            warnings.append(str(error))
-            return [], [], warnings
-
-    def booking_schedule_for_display(self, now):
-        """Use received timestamps when present, otherwise derive a simulation."""
-        if self.store.records("rdms_schedule"):
-            return self.app_booking_schedule(now)
-        if (
-            not getattr(self.store, "last_successful_sync", None)
-            or not self.store.records("active_configuration")
-            or self.store.sync.conflicts
-        ):
-            return [], [], ["A current, conflict-free roster sync is required"]
+    def _local_booking_days(self, start, days):
+        """Expand the stored recurring roster; no network or sync age dependency."""
         config = self.config
         roster_id, unit_id = config[CONF_ROSTER_ID], config[CONF_UNIT_ID]
         overtime = self.store.records("overtime")
         leave = self.store.records("annual_leave")
-        today = now.astimezone(self.time_zone).date()
-        rows, events, warnings = (
-            [],
-            [],
-            [
-                "Times calculated in Home Assistant for simulation. Date-specific "
-                "roster "
-                "amendments and app-selected booking timestamps are not synchronized."
-            ],
-        )
-        try:
-            for offset in range(-1, 28):
-                day = today + timedelta(days=offset)
-                duty = self._configured(self.engine.duty(day, roster_id, unit_id))
-                ot = overtime_for_date(overtime, day)
-                absence = leave_for_date(leave, day)
-                daily_ot = [
-                    item for item in overtime if item["date"] == day.isoformat()
-                ]
-                if not duty.working and daily_ot:
-                    daily = rest_overtime_events(
-                        duty,
-                        daily_ot,
-                        leave=absence,
-                        time_zone=self.time_zone,
-                        include_briefing=bool(config.get(CONF_INCLUDE_BRIEFING, False)),
-                    )
-                else:
-                    daily = booking_events(
-                        duty,
-                        overtime=ot,
-                        leave=absence,
-                        time_zone=self.time_zone,
-                        include_briefing=bool(config.get(CONF_INCLUDE_BRIEFING, False)),
-                    )
-                    ot_display = (
-                        {key: ot[key] for key in ("start_minutes", "finish_minutes")}
-                        if ot
-                        else None
-                    )
-                    daily = [
-                        {**event, "duty_code": duty.code, "overtime": ot_display}
-                        for event in daily
-                    ]
-                events.extend(
-                    event
-                    for event in daily
-                    if datetime.fromisoformat(event["scheduled_at"]) > now
+        rows = []
+        for offset in range(days):
+            day = start + timedelta(days=offset)
+            duty = self._configured(self.engine.duty(day, roster_id, unit_id))
+            ot = overtime_for_date(overtime, day)
+            absence = leave_for_date(leave, day)
+            daily_ot = [item for item in overtime if item["date"] == day.isoformat()]
+            if not duty.working and daily_ot:
+                daily = rest_overtime_events(
+                    duty,
+                    daily_ot,
+                    leave=absence,
+                    time_zone=self.time_zone,
+                    include_briefing=bool(config.get(CONF_INCLUDE_BRIEFING, False)),
                 )
-                if offset >= 0:
-                    rows.append(
+            else:
+                daily = booking_events(
+                    duty,
+                    overtime=ot,
+                    leave=absence,
+                    time_zone=self.time_zone,
+                    include_briefing=bool(config.get(CONF_INCLUDE_BRIEFING, False)),
+                )
+                ot_display = (
+                    {key: ot[key] for key in ("start_minutes", "finish_minutes")}
+                    if ot
+                    else None
+                )
+                daily = [
+                    {**event, "duty_code": duty.code, "overtime": ot_display}
+                    for event in daily
+                ]
+            rows.append(
+                {
+                    "date": day.isoformat(),
+                    "roster": duty.time_label or duty.code,
+                    "code": duty.code,
+                    "overtime": ot,
+                    "leave": absence,
+                    "events": daily,
+                }
+            )
+        return rows
+
+    def _received_days(self, now):
+        """Use an app snapshot only while it describes the stored roster."""
+        config = self.config
+        snapshots = self.store.records("rdms_schedule")
+        if len(snapshots) != 1 or not source_matches(
+            snapshots[0],
+            overtime=self.store.records("overtime"),
+            leave=self.store.records("annual_leave"),
+            roster_settings=config.get("roster_schedule_settings"),
+        ):
+            return {}
+        payload = dict(snapshots[0])
+        today = now.astimezone(self.time_zone).date()
+        try:
+            payload["days"] = [
+                row
+                for row in payload["days"]
+                if today - timedelta(days=1)
+                <= date.fromisoformat(row["date"])
+                <= today + timedelta(days=39)
+            ]
+            received_schedule(
+                payload,
+                roster_id=config[CONF_ROSTER_ID],
+                unit_id=config[CONF_UNIT_ID],
+                now=now,
+            )
+            return {row["date"]: row for row in payload["days"]}
+        except (ValueError, KeyError, TypeError):
+            return {}
+
+    def _booking_rows(self, now, days):
+        today = now.astimezone(self.time_zone).date()
+        rows = self._local_booking_days(today - timedelta(days=1), days + 1)
+        received = self._received_days(now)
+        for row in rows:
+            supplied = received.get(row["date"])
+            if not supplied:
+                continue
+            local = row["events"]
+            events = []
+            for event in supplied["events"]:
+                # Retain exact app times; use the corresponding local boundary
+                # only to bound recovery, never to alter the scheduled time.
+                candidates = [e for e in local if e["kind"] == event["kind"]]
+                if candidates:
+                    nearest = min(
+                        candidates,
+                        key=lambda e: abs(
+                            datetime.fromisoformat(e["scheduled_at"])
+                            - datetime.fromisoformat(event["scheduled_at"])
+                        ),
+                    )
+                    scheduled = datetime.fromisoformat(event["scheduled_at"])
+                    deadline = max(
+                        scheduled.replace(second=59, microsecond=999999),
+                        datetime.fromisoformat(nearest["execute_until"]),
+                    ).isoformat()
+                    events.append({**event, "execute_until": deadline})
+                else:
+                    scheduled = datetime.fromisoformat(event["scheduled_at"])
+                    events.append(
                         {
-                            "date": day.isoformat(),
-                            "roster": duty.time_label or duty.code,
-                            "code": duty.code,
-                            "overtime": ot,
-                            "leave": absence,
-                            "events": daily,
+                            **event,
+                            "execute_until": scheduled.replace(
+                                second=59, microsecond=999999
+                            ).isoformat(),
                         }
                     )
+            row.update(supplied)
+            row["events"] = events
+        return rows
+
+    def booking_schedule_for_execution(self, now):
+        """Rolling execution horizon, regenerated from local data after restart."""
+        key = (
+            now.astimezone(self.time_zone).date(),
+            json.dumps(self.config, sort_keys=True, default=str),
+            json.dumps(
+                [
+                    self.store.records(k)
+                    for k in ("overtime", "annual_leave", "rdms_schedule")
+                ],
+                sort_keys=True,
+                default=str,
+            ),
+        )
+        cached = getattr(self, "_execution_cache", None)
+        if cached and cached[0] == key:
+            return cached[1]
+        rows = self._booking_rows(now, 60)
+        events = sorted(
+            (event for row in rows for event in row["events"]),
+            key=lambda e: datetime.fromisoformat(e["scheduled_at"]),
+        )
+        self._execution_cache = (key, events)
+        return events
+
+    def booking_schedule_for_display(self, now):
+        """Show the next 28 days independently of the execution horizon."""
+        try:
+            rows = self._booking_rows(now, 28)
         except (ValueError, KeyError, TypeError) as error:
             return [], [], [f"Cannot calculate booking schedule: {error}"]
-        events.sort(key=lambda event: datetime.fromisoformat(event["scheduled_at"]))
-        return rows, events, warnings
+        events = sorted(
+            (
+                e
+                for row in rows
+                for e in row["events"]
+                if datetime.fromisoformat(e["scheduled_at"]) > now
+            ),
+            key=lambda e: datetime.fromisoformat(e["scheduled_at"]),
+        )
+        return rows[1:], events, []
 
     def is_current_booking(self, event):
         _, events, warnings = self.booking_schedule_for_display(
