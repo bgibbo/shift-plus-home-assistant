@@ -141,7 +141,10 @@ async def async_setup_frontend(hass: Any) -> None:
 async def async_ensure_lovelace_resource(hass: Any) -> None:
     """Register one module resource when Lovelace uses storage mode."""
     lovelace = hass.data.get("lovelace")
-    resources = lovelace.get("resources") if isinstance(lovelace, dict) else None
+    resources = (
+        lovelace.get("resources") if isinstance(lovelace, dict)
+        else getattr(lovelace, "resources", None)
+    )
     if resources is None or not hasattr(resources, "async_create_item"):
         _LOGGER.info(
             "Shift + roster card is served at %s; add it to YAML Lovelace resources "
@@ -184,7 +187,10 @@ async def async_remove_frontend_resource(hass: Any) -> None:
     """Remove only the resource this integration created on final unload."""
     resource_id = hass.data.get(DOMAIN, {}).pop("frontend_resource_id", None)
     lovelace = hass.data.get("lovelace")
-    resources = lovelace.get("resources") if isinstance(lovelace, dict) else None
+    resources = (
+        lovelace.get("resources") if isinstance(lovelace, dict)
+        else getattr(lovelace, "resources", None)
+    )
     if (
         resource_id
         and resources is not None

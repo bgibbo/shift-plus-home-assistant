@@ -304,3 +304,15 @@ def test_card_ranges_calculate_historical_and_future_core_non_core_duties() -> N
             "date": start.isoformat(),
             "duty": engine.duty(start, roster_id, unit_id).code,
         }
+
+
+@pytest.mark.asyncio
+async def test_resource_update_with_current_lovelace_data_object():
+    resources = _Resources()
+    resources.items.append({"id": "existing", "url": FRONTEND_STATIC_URL + "?v=old"})
+    hass = SimpleNamespace(
+        data={DOMAIN: {}, "lovelace": SimpleNamespace(resources=resources)}
+    )
+    await async_ensure_lovelace_resource(hass)
+    assert resources.items == [{"id": "existing", "url": FRONTEND_RESOURCE_URL}]
+    assert "frontend_resource_id" not in hass.data[DOMAIN]
