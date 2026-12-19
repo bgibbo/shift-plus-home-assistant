@@ -49,6 +49,21 @@ class RdmsWatchdog:
 
     async def _notify(self, title, message):
         service = self.runner.options.get("rdms_alert_notify")
+        # Always keep a persistent notice, even when the phone service succeeds.
+        from hashlib import sha256
+
+        notice_id = (
+            "rdms_failure_" + sha256((title + message).encode()).hexdigest()[:20]
+        )
+        try:
+            await self.hass.services.async_call(
+                "persistent_notification",
+                "create",
+                {"title": title, "message": message, "notification_id": notice_id},
+                blocking=True,
+            )
+        except Exception:
+            _LOGGER.exception("RDMS persistent notification failed")
         try:
             if not isinstance(service, str) or not service.startswith(
                 "notify.mobile_app_"
@@ -57,21 +72,16 @@ class RdmsWatchdog:
             await self.hass.services.async_call(
                 "notify",
                 service.split(".", 1)[1],
-                {"title": title, "message": message},
+                {
+                    "title": title,
+                    "message": message,
+                    "data": {"priority": "high", "ttl": 0, "channel": "alarm_stream"},
+                },
                 blocking=True,
             )
             return True
         except Exception:
             _LOGGER.exception("RDMS phone notification failed")
-            try:
-                await self.hass.services.async_call(
-                    "persistent_notification",
-                    "create",
-                    {"title": title, "message": message},
-                    blocking=True,
-                )
-            except Exception:
-                _LOGGER.exception("RDMS fallback notification failed")
             return False
 
     async def async_scan(self):
@@ -82,7 +92,10 @@ class RdmsWatchdog:
             if self.deadline_cancel:
                 self.deadline_cancel()
                 self.deadline_cancel = None
-            if self.runner.mode != "Live":
+            if self.runner.mode != "Live" and not (
+                self.runner.mode == "Disabled"
+                and self.runner.options.get("rdms_live_authorized")
+            ):
                 return
             ledger = self.runner.ledger
             current = {
@@ -101,7 +114,7 @@ class RdmsWatchdog:
                     when = datetime.fromisoformat(event["scheduled_at"])
                     if now - when <= RETENTION:
                         self.expected.setdefault(key, event)
-            reason = self.runner.block_reason()
+            reason = self.runner.block_reason() if self.runner.mode == "Live" else None
             if reason:
                 if self.readiness_alert != reason and await self._notify(
                     "RDMS automatic bookings blocked", reason
@@ -121,7 +134,11 @@ class RdmsWatchdog:
                 if status in FAILURES:
                     detail = record.get("reason") or f"Recorded status: {status}"
                 elif now >= when + GRACE:
-                    detail = "No confirmed relay activation recorded by the deadline"
+                    detail = (
+                        "Automatic bookings were switched off"
+                        if self.runner.mode == "Disabled"
+                        else "No confirmed relay activation recorded by the deadline"
+                    )
                 else:
                     deadlines.append(when + GRACE)
                     continue

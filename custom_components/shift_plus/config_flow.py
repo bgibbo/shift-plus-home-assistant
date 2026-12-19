@@ -10,7 +10,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import CONF_ROSTER_ID, CONF_UNIT_ID, DOMAIN, NAME
-from .rdms_config import mode_for, relay_settings, roster_digest
+from .rdms_config import relay_settings, roster_digest
 
 
 class ShiftPlusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -45,13 +45,7 @@ class ShiftPlusOptionsFlow(config_entries.OptionsFlow):
         runtime = self.config_entry.runtime_data
         errors = {}
         if user_input is not None:
-            previous = dict(opts)
             opts.update(user_input)
-            if any(
-                opts.get(k) != previous.get(k)
-                for k in ("rdms_on_switch", "rdms_off_switch", "rdms_pulse_seconds")
-            ):
-                opts["rdms_mode"] = "Disabled"
             if opts.get("rdms_live_authorized"):
                 opts.pop("rdms_disconnected_test_authorized", None)
                 opts.pop("rdms_test_until", None)
@@ -61,8 +55,6 @@ class ShiftPlusOptionsFlow(config_entries.OptionsFlow):
                     opts["rdms_verified_digest"] = roster_digest(runtime.coordinator)
             else:
                 opts.pop("rdms_verified_digest", None)
-                if mode_for(opts) == "Live":
-                    opts["rdms_mode"] = "Disabled"
             if not errors:
                 return self.async_create_entry(title="", data=opts)
         switch = selector.EntitySelector(selector.EntitySelectorConfig(domain="switch"))

@@ -49,6 +49,11 @@ class _Resources:
         self.created.append(created)
         return created
 
+    async def async_update_item(self, item_id: str, updates: dict) -> dict:
+        item = next(item for item in self.items if item["id"] == item_id)
+        item.update(updates)
+        return item
+
     async def async_delete_item(self, item_id: str) -> None:
         self.deleted.append(item_id)
         self.items = [item for item in self.items if item.get("id") != item_id]
@@ -108,7 +113,7 @@ async def test_frontend_resource_is_registered_once_and_removed() -> None:
 
 
 @pytest.mark.asyncio
-async def test_legacy_frontend_resource_is_not_changed_or_owned(caplog) -> None:
+async def test_legacy_frontend_resource_is_updated_without_taking_ownership() -> None:
     resources = _Resources()
     resources.items.append({"id": "user-resource", "url": FRONTEND_STATIC_URL})
     hass = SimpleNamespace(data={DOMAIN: {}, "lovelace": {"resources": resources}})
@@ -116,7 +121,7 @@ async def test_legacy_frontend_resource_is_not_changed_or_owned(caplog) -> None:
     await async_ensure_lovelace_resource(hass)
 
     assert resources.created == []
-    assert "older URL" in caplog.text
+    assert resources.items == [{"id": "user-resource", "url": FRONTEND_RESOURCE_URL}]
     assert "frontend_resource_id" not in hass.data[DOMAIN]
 
 

@@ -14,9 +14,10 @@ from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.helpers.start import async_at_started
 
 from .const import DOMAIN
+from .rdms_history import duty_history, read_duty_csv
 
 _LOGGER = logging.getLogger(__name__)
-ROSTER_CARD_VERSION = "2026.12.17.5"
+ROSTER_CARD_VERSION = "2026.12.19.1"
 FRONTEND_STATIC_URL = f"/{DOMAIN}/shift-plus-roster-card.js"
 FRONTEND_RESOURCE_URL = f"{FRONTEND_STATIC_URL}?v={ROSTER_CARD_VERSION}"
 _FRONTEND_RESOURCE = {"url": FRONTEND_RESOURCE_URL, "res_type": "module"}
@@ -73,6 +74,10 @@ class BookingAuditView(HomeAssistantView):
     async def get(self, request):
         hass = request.app["hass"]
         result = await hass.async_add_executor_job(read_booking_audit)
+        csv_records, plans = await hass.async_add_executor_job(
+            read_duty_csv, "/config/RDMS_Log.csv", hass.config.time_zone
+        )
+        physical_records = []
         entries = hass.data.get(DOMAIN, {})
         for runtime in entries.values():
             runner = getattr(runtime, "rdms_runner", None)
@@ -83,6 +88,7 @@ class BookingAuditView(HomeAssistantView):
                 if not runner.simulate
                 else runner.physical_history
             )
+            physical_records.extend(physical.values())
             simulated = runner.ledger.history if runner.simulate else runner.sim_history
             for records, category in (
                 (physical, "physical"),
@@ -115,6 +121,9 @@ class BookingAuditView(HomeAssistantView):
                         }
                     )
             result["available"] = True
+        result["duties"] = duty_history(
+            csv_records, plans, physical_records, hass.config.time_zone
+        )
         result["records"].sort(key=lambda r: r.get("at") or "", reverse=True)
         return web.json_response(result[:500] if isinstance(result, list) else result)
 
@@ -161,13 +170,12 @@ async def async_ensure_lovelace_resource(hass: Any) -> None:
             None,
         )
         if legacy is not None:
-            _LOGGER.warning(
-                "Shift + roster card resource uses an older URL; leaving the "
-                "user-owned resource unchanged. Update it to %s to load the "
-                "current card.",
-                FRONTEND_RESOURCE_URL,
-            )
+            if hasattr(resources, "async_update_item"):
+                await resources.async_update_item(
+                    legacy["id"], {"url": FRONTEND_RESOURCE_URL}
+                )
             return
+
         existing = await resources.async_create_item(_FRONTEND_RESOURCE)
         hass.data[DOMAIN]["frontend_resource_id"] = existing.get("id")
 

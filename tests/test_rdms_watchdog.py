@@ -59,7 +59,10 @@ async def test_missing_dispatch_notifies_once_and_never_operates_relays(monkeypa
     watch.expected["missing"] = event
     await watch.async_scan()
     await watch.async_scan()
-    assert hass.services.async_call.await_count == 1
+    assert hass.services.async_call.await_count == 2
+    assert hass.services.async_call.await_args_list[0].args[:2] == (
+        "persistent_notification", "create"
+    )
     assert hass.services.async_call.await_args.args[:2] == (
         "notify",
         "mobile_app_phone",

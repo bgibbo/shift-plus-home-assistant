@@ -153,16 +153,12 @@ class RdmsRunner:
             )
 
     async def _async_test_expired(self, _now):
-        """Stop execution and persist OFF when authorization is no longer valid."""
-        await self.async_disable()
-        entry = self.hass.config_entries.async_get_entry(self.entry_id)
-        if entry:
-            options = dict(entry.options)
-            options["rdms_mode"] = "Disabled"
-            options.pop("rdms_disconnected_test_authorized", None)
-            options.pop("rdms_test_until", None)
-            self.hass.config_entries.async_update_entry(entry, options=options)
+        """Keep the user's setting while expired test authorization blocks execution."""
+        async with self.lock:
+            self._cancel_timers()
         self.coordinator.async_update_listeners()
+        if self.watchdog:
+            await self.watchdog.async_scan()
 
     def _updated(self):
         if not self.stopped:
