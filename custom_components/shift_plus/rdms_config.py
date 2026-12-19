@@ -64,22 +64,21 @@ def sync_fresh(store, now):
 
 
 def live_ready(options, coordinator, now=None):
-    """Require explicit reconnection and bounded roster verification."""
+    """Keep production authorization valid for an unchanged roster.
+
+    The verification date is retained as an audit record. Fresh, conflict-free
+    synchronization and the verified configuration digest remain mandatory.
+    """
     now = now or dt_util.utcnow()
     if not options.get("rdms_live_authorized") or not relay_settings(options):
         return False
     try:
-        until = date.fromisoformat(str(options["rdms_verified_until"]))
-        local_day = now.astimezone(coordinator.time_zone).date()
-        if (
-            until < local_day
-            or not sync_fresh(coordinator.store, now)
-            or options.get("rdms_verified_digest") != roster_digest(coordinator)
-        ):
-            return False
+        date.fromisoformat(str(options["rdms_verified_until"]))
+        return sync_fresh(coordinator.store, now) and options.get(
+            "rdms_verified_digest"
+        ) == roster_digest(coordinator)
     except (KeyError, ValueError, TypeError):
         return False
-    return True
 
 
 def test_ready(options, coordinator, now=None):

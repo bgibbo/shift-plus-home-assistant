@@ -113,6 +113,7 @@ class RdmsRunner:
         self.stopped = False
         self.expiry_cancel = None
         self.entry_id = entry_id
+        self.watchdog = None
 
     async def async_start(self, coordinator):
         self.ledger = BookingLedger(await self.store.async_load())
@@ -125,6 +126,11 @@ class RdmsRunner:
         await self.store.async_save(self.ledger.snapshot())
         await self.async_reconcile()
         self.remove_listener = coordinator.async_add_listener(self._updated)
+        from .rdms_watchdog import RdmsWatchdog
+
+        self.watchdog = RdmsWatchdog(self.hass, self.entry_id, self)
+        await self.watchdog.async_start()
+
         if self.mode == "Live" and self.options.get(
             "rdms_disconnected_test_authorized"
         ):
@@ -161,6 +167,8 @@ class RdmsRunner:
     def _updated(self):
         if not self.stopped:
             self.hass.async_create_task(self.async_reconcile())
+            if self.watchdog:
+                self.hass.async_create_task(self.watchdog.async_scan())
             if self.watch_baseline is not None and not self.watch_busy:
                 self.hass.async_create_task(self._async_check_watch())
 
@@ -557,6 +565,8 @@ class RdmsRunner:
 
     def stop(self):
         self.stopped = True
+        if self.watchdog:
+            self.watchdog.stop()
         if self.expiry_cancel:
             self.expiry_cancel()
             self.expiry_cancel = None

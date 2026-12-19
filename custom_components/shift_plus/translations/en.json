@@ -22,6 +22,7 @@
         "data": {
           "rdms_on_switch": "Book-on switch",
           "rdms_off_switch": "Book-off switch",
+          "rdms_alert_notify": "RDMS failure mobile notification service",
           "rdms_audit_notify": "Optional audit notification service",
           "rdms_pulse_seconds": "Pulse duration (seconds)",
           "rdms_verified_until": "Roster verified through",

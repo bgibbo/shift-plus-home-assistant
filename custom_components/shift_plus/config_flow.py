@@ -71,6 +71,7 @@ class ShiftPlusOptionsFlow(config_entries.OptionsFlow):
             vol.Optional("rdms_on_switch"): switch,
             vol.Optional("rdms_off_switch"): switch,
             vol.Optional("rdms_audit_notify"): notify,
+            vol.Optional("rdms_alert_notify"): str,
             vol.Required(
                 "rdms_pulse_seconds", default=opts.get("rdms_pulse_seconds", 2)
             ): vol.All(vol.Coerce(float), vol.Range(min=1, max=10)),
